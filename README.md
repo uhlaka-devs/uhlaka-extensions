@@ -38,7 +38,9 @@ commit in the same pull request.
 1. Raise its `version` in `manifest.json` and add `## <version>` at the top of
    its `CHANGELOG.md`, saying what changed: the admin shows it before an
    update.
-2. Merge, then push the tag `<name>-v<version>` (`stripe-v1.2.0`).
+2. Merge, then push the tag `<name>-v<version>` (`stripe-v1.2.0`), or run the
+   Release workflow from the Actions tab with that tag: it releases `main` and
+   makes the tag there.
 
 The workflow packs it with the program's tool, signs it with Uhlaka's key
 `uhlaka-2026` (the secret `UHLAKA_EXTENSION_KEY`; fingerprint
