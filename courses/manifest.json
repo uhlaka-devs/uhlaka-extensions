@@ -1,0 +1,625 @@
+{
+  "name": "courses",
+  "displayName": "Courses",
+  "description": "Courses made of lessons, as pages of the site drawn with its theme (ADR 0089). Learners sign in with their visitor account, mark lessons done, pass tests and follow their progress in My account. A free course asks only for an account; one sold by the shop is for its buyers.",
+  "version": "1.0.1",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0",
+  "uses": [
+    "published",
+    "members",
+    "mail",
+    "orders"
+  ],
+  "collections": [
+    {
+      "name": "enrolments",
+      "label": "Enrolments",
+      "fields": [
+        {
+          "key": "key",
+          "label": "Key",
+          "kind": "text",
+          "unique": true
+        },
+        {
+          "key": "visitor",
+          "label": "Visitor",
+          "kind": "text"
+        },
+        {
+          "key": "email",
+          "label": "E-mail",
+          "kind": "text"
+        },
+        {
+          "key": "course",
+          "label": "Course",
+          "kind": "text"
+        },
+        {
+          "key": "via",
+          "label": "How",
+          "kind": "choice",
+          "options": [
+            "free",
+            "order"
+          ]
+        },
+        {
+          "key": "started",
+          "label": "Started",
+          "kind": "datetime"
+        },
+        {
+          "key": "finished",
+          "label": "Finished",
+          "kind": "datetime"
+        }
+      ]
+    },
+    {
+      "name": "progress",
+      "label": "Lessons done",
+      "fields": [
+        {
+          "key": "key",
+          "label": "Key",
+          "kind": "text",
+          "unique": true
+        },
+        {
+          "key": "visitor",
+          "label": "Visitor",
+          "kind": "text"
+        },
+        {
+          "key": "course",
+          "label": "Course",
+          "kind": "text"
+        },
+        {
+          "key": "lesson",
+          "label": "Lesson",
+          "kind": "text"
+        },
+        {
+          "key": "at",
+          "label": "Done",
+          "kind": "datetime"
+        }
+      ]
+    },
+    {
+      "name": "results",
+      "label": "Test results",
+      "fields": [
+        {
+          "key": "key",
+          "label": "Key",
+          "kind": "text",
+          "unique": true
+        },
+        {
+          "key": "visitor",
+          "label": "Visitor",
+          "kind": "text"
+        },
+        {
+          "key": "course",
+          "label": "Course",
+          "kind": "text"
+        },
+        {
+          "key": "lesson",
+          "label": "Lesson",
+          "kind": "text"
+        },
+        {
+          "key": "score",
+          "label": "Score",
+          "kind": "number"
+        },
+        {
+          "key": "passed",
+          "label": "Passed",
+          "kind": "boolean"
+        },
+        {
+          "key": "at",
+          "label": "When",
+          "kind": "datetime"
+        }
+      ]
+    },
+    {
+      "name": "settings",
+      "label": "Settings",
+      "fields": [
+        {
+          "key": "mail_enrolled",
+          "label": "Tell a learner by e-mail when they enrol",
+          "kind": "boolean",
+          "initial": true
+        },
+        {
+          "key": "mail_finished",
+          "label": "Tell a learner by e-mail when they finish a course",
+          "kind": "boolean",
+          "initial": true
+        },
+        {
+          "key": "certificate",
+          "label": "The certificate's words: {name}, {course}, {date} and {site} are filled in",
+          "kind": "longtext"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "name": "allowed",
+      "label": "Who may see a lesson",
+      "uses": [
+        "published",
+        "members"
+      ],
+      "reads": [
+        "enrolments"
+      ],
+      "writes": [
+        "enrolments"
+      ]
+    },
+    {
+      "name": "mine",
+      "label": "My courses",
+      "uses": [
+        "published",
+        "members"
+      ],
+      "reads": [
+        "enrolments",
+        "progress"
+      ]
+    },
+    {
+      "name": "progress",
+      "label": "Your progress",
+      "uses": [
+        "published",
+        "members"
+      ],
+      "reads": [
+        "enrolments",
+        "progress"
+      ]
+    },
+    {
+      "name": "learners",
+      "label": "Learners",
+      "reads": [
+        "enrolments"
+      ]
+    },
+    {
+      "name": "enrol",
+      "label": "Start a course",
+      "uses": [
+        "published",
+        "members",
+        "mail"
+      ],
+      "reads": [
+        "enrolments",
+        "settings"
+      ],
+      "writes": [
+        "enrolments"
+      ]
+    },
+    {
+      "name": "done",
+      "label": "Mark a lesson as done",
+      "uses": [
+        "published",
+        "members",
+        "mail"
+      ],
+      "reads": [
+        "enrolments",
+        "progress",
+        "settings",
+        "results"
+      ],
+      "writes": [
+        "enrolments",
+        "progress"
+      ]
+    },
+    {
+      "name": "tested",
+      "label": "Mark a test",
+      "uses": [
+        "published",
+        "members",
+        "mail"
+      ],
+      "reads": [
+        "enrolments",
+        "progress",
+        "results",
+        "settings"
+      ],
+      "writes": [
+        "enrolments",
+        "progress",
+        "results"
+      ]
+    },
+    {
+      "name": "certificate",
+      "label": "Show a certificate",
+      "uses": [
+        "published",
+        "members"
+      ],
+      "reads": [
+        "enrolments",
+        "settings"
+      ]
+    },
+    {
+      "name": "paid",
+      "label": "Enrol the buyer of a course",
+      "uses": [
+        "published",
+        "members",
+        "mail",
+        "orders"
+      ],
+      "reads": [
+        "enrolments",
+        "settings"
+      ],
+      "writes": [
+        "enrolments"
+      ]
+    },
+    {
+      "name": "joined",
+      "label": "Give a new account the courses bought before it",
+      "uses": [
+        "members"
+      ],
+      "reads": [
+        "enrolments"
+      ],
+      "writes": [
+        "enrolments"
+      ]
+    },
+    {
+      "name": "forget",
+      "label": "Forget a visitor who left",
+      "reads": [
+        "enrolments",
+        "progress",
+        "results"
+      ],
+      "writes": [
+        "enrolments",
+        "progress",
+        "results"
+      ]
+    },
+    {
+      "name": "report",
+      "label": "Courses",
+      "uses": [
+        "published"
+      ],
+      "reads": [
+        "enrolments",
+        "progress"
+      ]
+    },
+    {
+      "name": "data",
+      "label": "What it keeps of a visitor",
+      "uses": [
+        "members"
+      ],
+      "reads": [
+        "enrolments",
+        "progress",
+        "results"
+      ]
+    }
+  ],
+  "types": [
+    {
+      "trait": "course",
+      "name": "Courses",
+      "singular": "Course",
+      "fields": [
+        {
+          "key": "lessons",
+          "label": "Lessons",
+          "kind": "entries",
+          "to": "lesson",
+          "many": true
+        },
+        {
+          "key": "bought",
+          "label": "Only for those who bought it",
+          "kind": "yesno"
+        }
+      ],
+      "parts": [
+        {
+          "id": "progress",
+          "label": "Your progress",
+          "shows": "visitor",
+          "action": "progress",
+          "place": "before"
+        },
+        {
+          "id": "lessons",
+          "label": "Lessons",
+          "shows": "links",
+          "field": "lessons",
+          "place": "after"
+        }
+      ],
+      "columns": [
+        {
+          "id": "learners",
+          "label": "Learners",
+          "action": "learners"
+        },
+        {
+          "id": "finished",
+          "label": "Finished",
+          "action": "learners"
+        }
+      ],
+      "page": [
+        "header",
+        "trait:progress",
+        "body",
+        "block:enrol",
+        "trait:lessons"
+      ]
+    },
+    {
+      "trait": "lesson",
+      "name": "Lessons",
+      "singular": "Lesson",
+      "guarded": true,
+      "fields": [
+        {
+          "key": "course",
+          "label": "Course",
+          "kind": "entries",
+          "to": "course"
+        },
+        {
+          "key": "minutes",
+          "label": "Minutes it takes",
+          "kind": "number"
+        },
+        {
+          "key": "test",
+          "label": "A test must be passed to go on",
+          "kind": "yesno"
+        }
+      ],
+      "parts": [
+        {
+          "id": "where",
+          "label": "Your progress",
+          "shows": "visitor",
+          "action": "progress",
+          "place": "before"
+        },
+        {
+          "id": "around",
+          "label": "Previous and next lesson",
+          "shows": "siblings",
+          "field": "course",
+          "place": "after"
+        }
+      ],
+      "page": [
+        "header",
+        "trait:where",
+        "body",
+        "block:done",
+        "trait:around"
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "question": "access.check",
+      "action": "allowed",
+      "title": "Those enrolled in this course"
+    },
+    {
+      "question": "account.section",
+      "action": "mine",
+      "title": "My courses"
+    },
+    {
+      "question": "account.data",
+      "action": "data"
+    }
+  ],
+  "routes": [
+    {
+      "path": "enrol",
+      "action": "enrol",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "done",
+      "action": "done",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "test",
+      "action": "tested",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "certificate",
+      "action": "certificate",
+      "methods": [
+        "GET"
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "enrol",
+      "label": "Start this course",
+      "group": "learning",
+      "route": "enrol",
+      "submit": "Start this course",
+      "sent": "You are enrolled. Your lessons are waiting."
+    },
+    {
+      "name": "done",
+      "label": "Mark as done",
+      "group": "learning",
+      "route": "done",
+      "submit": "Mark as done",
+      "sent": "Marked as done."
+    },
+    {
+      "name": "test",
+      "label": "Test",
+      "group": "learning",
+      "route": "test",
+      "asks": "questions",
+      "submit": "Send the answers"
+    },
+    {
+      "name": "mine",
+      "label": "Courses of this visitor",
+      "group": "learning",
+      "shows": "visitor",
+      "action": "mine"
+    }
+  ],
+  "events": [
+    {
+      "on": "order.paid",
+      "action": "paid"
+    },
+    {
+      "on": "account.made",
+      "action": "joined"
+    },
+    {
+      "on": "account.removed",
+      "action": "forget"
+    }
+  ],
+  "mails": [
+    {
+      "name": "enrolled",
+      "subject": "You are enrolled on {site}",
+      "text": "Hello {name},\n\nYou are enrolled in a course on {site}. Your lessons are here:\n\n{link}\n\nYour progress is kept in your account."
+    },
+    {
+      "name": "finished",
+      "subject": "You finished a course on {site}",
+      "text": "Hello {name},\n\nYou finished every lesson of a course on {site}. Well done.\n\n{link}"
+    }
+  ],
+  "views": [
+    {
+      "spec": "uhlaka.view/1",
+      "id": "courses.settings",
+      "title": "Courses",
+      "place": "settings",
+      "type": "form",
+      "collection": "settings",
+      "singleton": true
+    },
+    {
+      "spec": "uhlaka.view/1",
+      "id": "courses.report",
+      "title": "Courses",
+      "place": "stats",
+      "type": "report",
+      "action": "report"
+    }
+  ],
+  "messages": {
+    "ro": {
+      "Courses": "Cursuri",
+      "Course": "Curs",
+      "Lessons": "Lecții",
+      "Lesson": "Lecție",
+      "Enrolments": "Înscrieri",
+      "Lessons done": "Lecții terminate",
+      "Settings": "Setări",
+      "Key": "Cheie",
+      "Visitor": "Vizitator",
+      "E-mail": "E-mail",
+      "How": "Cum",
+      "Started": "Început",
+      "Finished": "Terminat",
+      "Done": "Terminată",
+      "Tell a learner by e-mail when they enrol": "Anunță cursantul pe e-mail când se înscrie",
+      "Tell a learner by e-mail when they finish a course": "Anunță cursantul pe e-mail când termină un curs",
+      "Who may see a lesson": "Cine poate vedea o lecție",
+      "My courses": "Cursurile mele",
+      "Your progress": "Cât ai parcurs",
+      "Learners": "Cursanți",
+      "Start a course": "Începe un curs",
+      "Mark a lesson as done": "Marchează o lecție ca terminată",
+      "Enrol the buyer of a course": "Înscrie cumpărătorul unui curs",
+      "Give a new account the courses bought before it": "Dă unui cont nou cursurile cumpărate înainte",
+      "Forget a visitor who left": "Uită un vizitator care a plecat",
+      "Only for those who bought it": "Doar pentru cei care l-au cumpărat",
+      "Minutes it takes": "Câte minute durează",
+      "Previous and next lesson": "Lecția anterioară și următoarea",
+      "Those enrolled in this course": "Cei înscriși la acest curs",
+      "Start this course": "Începe acest curs",
+      "You are enrolled. Your lessons are waiting.": "Te-ai înscris. Lecțiile te așteaptă.",
+      "Mark as done": "Marchează ca terminată",
+      "Marked as done.": "Marcată ca terminată.",
+      "Courses of this visitor": "Cursurile vizitatorului",
+      "You are enrolled on {site}": "Te-ai înscris pe {site}",
+      "Hello {name},\n\nYou are enrolled in a course on {site}. Your lessons are here:\n\n{link}\n\nYour progress is kept in your account.": "Bună, {name},\n\nTe-ai înscris la un curs pe {site}. Lecțiile tale sunt aici:\n\n{link}\n\nCât ai parcurs se păstrează în contul tău.",
+      "You finished a course on {site}": "Ai terminat un curs pe {site}",
+      "Hello {name},\n\nYou finished every lesson of a course on {site}. Well done.\n\n{link}": "Bună, {name},\n\nAi terminat toate lecțiile unui curs pe {site}. Felicitări!\n\n{link}",
+      "Enrolled": "Înscrieri",
+      "Lessons marked done": "Lecții marcate ca terminate",
+      "Enrolments by course": "Înscrieri pe cursuri",
+      "Finished by course": "Terminate pe cursuri",
+      "Where learners stop": "Unde se opresc cursanții",
+      "Test results": "Rezultatele testelor",
+      "Score": "Punctaj",
+      "Passed": "Trecut",
+      "When": "Când",
+      "The certificate's words: {name}, {course}, {date} and {site} are filled in": "Textul certificatului: {name}, {course}, {date} și {site} se completează singure",
+      "Mark a test": "Corectează un test",
+      "Show a certificate": "Arată un certificat",
+      "What it keeps of a visitor": "Ce păstrează despre un vizitator",
+      "A test must be passed to go on": "Trebuie trecut un test pentru a merge mai departe",
+      "Test": "Test",
+      "Send the answers": "Trimite răspunsurile"
+    }
+  }
+}

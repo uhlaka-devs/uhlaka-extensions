@@ -1,0 +1,3 @@
+# The program's tests import its Svelte components; they are compiled when imported, as in the program.
+[test]
+preload = ["./uhlaka/tools/svelte-plugin.ts"]
