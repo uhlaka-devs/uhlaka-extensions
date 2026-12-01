@@ -6,8 +6,9 @@ name: Release
 # "catalog", which every site reads. The tag must be the manifest's version, and
 # the CHANGELOG.md must start with it.
 #
-# Run by hand with a tag, it releases that tag again; with "catalog", it only
-# makes the list again.
+# Run by hand with a tag, it releases that tag again, or, when the tag does not
+# exist yet, releases main and makes the tag there (a tag can then be made from
+# the Actions tab, with no git); with "catalog", it only makes the list again.
 on:
   push:
     tags: ['*-v*']
@@ -33,8 +34,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ (inputs.tag && inputs.tag != 'catalog') && inputs.tag || github.ref }}
           submodules: true
+      - name: The tag's commit, when it exists
+        if: github.event_name == 'workflow_dispatch' && env.TAG != 'catalog'
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+            git checkout --quiet "$TAG"
+            git submodule update --init
+          else
+            echo "No tag $TAG yet: main is released, and the tag is made at $(git rev-parse HEAD)."
+          fi
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
@@ -60,7 +70,7 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "$TAG" --notes "$notes"
+            gh release create "$TAG" dist/* --target "$(git rev-parse HEAD)" --title "$TAG" --notes "$notes"
           fi
       - name: The list of extensions
         run: |
