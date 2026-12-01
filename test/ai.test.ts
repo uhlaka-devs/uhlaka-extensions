@@ -1,0 +1,53 @@
+/**
+ * The AI extension with the program (ADR 0027): its package installed and run
+ * in its own process. Its own code is tested beside it, in
+ * `ai/test/`.
+ */
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseExtension } from '../uhlaka/src/core/index.ts';
+import { extensionHost } from '../uhlaka/src/site/extensions.ts';
+import { Store } from '../uhlaka/src/site/store.ts';
+import { packExtension } from '../uhlaka/tools/pack-extension.ts';
+import { claude, page, site } from '../ai/test/answers.ts';
+
+const dir = await mkdtemp(join(tmpdir(), 'uhlaka-ai-'));
+afterAll(() => rm(dir, { recursive: true, force: true }));
+
+describe('the package', () => {
+  test('installs and translates a page in its own process, calling only Anthropic', async () => {
+    const { file } = await packExtension(join(import.meta.dir, '..', 'ai'), dir);
+    const text = await Bun.file(file).text();
+    const { pkg, problems } = parseExtension(JSON.parse(text));
+    expect(problems).toEqual([]);
+    expect(pkg?.manifest.actions.map((a) => `${a.name}:${a.on}:${a.each}`)).toEqual(['write:block:null', 'translate:page:language', 'describe:page:null', 'title:page:null', 'pictures:block:null']);
+    expect(pkg?.manifest.actions.filter((a) => a.pictures).map((a) => a.name)).toEqual(['pictures']);
+    const store = await Store.open(join(dir, 'site.db'));
+    const called: string[] = [];
+    const host = extensionHost(store, {
+      fetch: async (url, init) => {
+        called.push(url);
+        const body = JSON.parse(String(init.body)) as { messages: { content: string }[] };
+        const prompt = body.messages[0]?.content ?? '';
+        const places = JSON.parse(prompt.slice(prompt.indexOf('['))) as { text: string }[];
+        return Response.json(claude(places.map((p) => `ro:${p.text}`)));
+      },
+    });
+    try {
+      const offer = await host.offer(text);
+      expect(offer.asks.secrets).toEqual(['Providers: API key']);
+      await host.install(text, offer.sha256);
+      await host.enable('ai', true);
+      await store.saveExtensionRow('ai', 'providers', { name: 'Claude', kind: 'anthropic', model: '', api_key: 'sk-ant', base_url: '', default: true });
+      const answer = (await host.run('ai', 'translate', { page, language: 'ro', site })) as { page: { title: string } };
+      expect(answer.page.title).toBe('ro:About');
+      expect(called).toEqual(['https://api.anthropic.com/v1/messages']);
+      expect((await store.extensionRows('ai', 'usage')).map((r) => r.action)).toEqual(['translate']);
+    } finally {
+      host.close();
+      store.close();
+    }
+  }, 30_000);
+});

@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      # The program, at the commit named by the submodule: its packing tool, its manifest reader and its runner (ADR 0095 d5, ADR 0096 d1).
+      - run: bun --cwd=uhlaka install --frozen-lockfile
+      - run: bun install
+      - run: bun run typecheck
+      - run: bun scripts/check-changelogs.ts
+      - run: bun scripts/test.ts

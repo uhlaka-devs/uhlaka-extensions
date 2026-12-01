@@ -1,0 +1,3 @@
+[submodule "uhlaka"]
+	path = uhlaka
+	url = https://github.com/uhlaka-devs/uhlaka

@@ -1,0 +1,59 @@
+{
+  "name": "ai",
+  "displayName": "AI writing",
+  "description": "Writes and rewrites a block's words, translates a page into its language or into every language of the site, writes a page's description and its title for search engines, and describes a block's pictures from the pictures themselves, with Claude or OpenAI. What it writes comes back as a change, to look at before saving.",
+  "version": "1.4.1",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0",
+  "egress": ["api.anthropic.com", "api.openai.com"],
+  "collections": [
+    { "name": "providers", "label": "Providers", "fields": [
+      { "key": "name", "label": "Name", "kind": "text", "required": true },
+      { "key": "kind", "label": "Service", "kind": "choice", "required": true, "options": ["anthropic", "openai"], "initial": "anthropic" },
+      { "key": "model", "label": "Model", "kind": "text" },
+      { "key": "api_key", "label": "API key", "kind": "secret" },
+      { "key": "default", "label": "Use this one", "kind": "boolean", "initial": true }
+    ] },
+    { "name": "usage", "label": "Usage", "fields": [
+      { "key": "action", "label": "What", "kind": "text" },
+      { "key": "provider", "label": "Provider", "kind": "text" },
+      { "key": "model", "label": "Model", "kind": "text" },
+      { "key": "input_tokens", "label": "Tokens read", "kind": "number" },
+      { "key": "output_tokens", "label": "Tokens written", "kind": "number" }
+    ] }
+  ],
+  "actions": [
+    { "name": "write", "label": "Write with AI", "on": "block", "ask": [{ "key": "instruction", "label": "What to write or change", "kind": "text" }], "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 120 },
+    { "name": "translate", "label": "Translate this page", "on": "page", "each": "language", "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 300 },
+    { "name": "describe", "label": "Write the description", "on": "page", "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 120 },
+    { "name": "title", "label": "Write the title for search engines", "on": "page", "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 120 },
+    { "name": "pictures", "label": "Describe the pictures", "on": "block", "pictures": true, "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 180 }
+  ],
+  "views": [
+    { "spec": "uhlaka.view/1", "id": "ai.providers", "title": "AI providers", "place": "settings", "type": "list", "collection": "providers", "fields": ["name", { "field": "kind", "display": "badge" }, "model", "api_key", "default"] },
+    { "spec": "uhlaka.view/1", "id": "ai.usage", "title": "AI usage", "place": "stats", "type": "list", "collection": "usage", "fields": ["action", "provider", "model", "input_tokens", "output_tokens"], "create": false, "edit": false }
+  ],
+  "messages": {
+    "ro": {
+      "Providers": "Furnizori",
+      "Name": "Nume",
+      "Service": "Serviciu",
+      "Model": "Model",
+      "API key": "Cheie API",
+      "Use this one": "Folosește-l pe acesta",
+      "Usage": "Folosire",
+      "What": "Ce",
+      "Provider": "Furnizor",
+      "Tokens read": "Tokeni citiți",
+      "Tokens written": "Tokeni scriși",
+      "Write with AI": "Scrie cu AI",
+      "What to write or change": "Ce să scrie sau să schimbe",
+      "Translate this page": "Tradu pagina",
+      "Write the description": "Scrie descrierea",
+      "Write the title for search engines": "Scrie titlul pentru motoarele de căutare",
+      "Describe the pictures": "Descrie pozele",
+      "AI providers": "Furnizori AI",
+      "AI usage": "Folosirea AI"
+    }
+  }
+}

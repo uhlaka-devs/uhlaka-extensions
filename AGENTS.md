@@ -1,0 +1,28 @@
+# AGENTS.md — uhlaka-extensions
+
+For every agent working here. The project's rules are in the program's
+repository, `uhlaka-devs/uhlaka` (`AGENTS.md`, `docs/adr/`); the decisions for
+this repository are ADR 0095 and ADR 0096 there.
+
+- **Layout.** One folder per extension at the root, `courier/` shared,
+  `test/` for the tests that need the program, `uhlaka/` the program as a
+  submodule. Never edit `uhlaka/` here: change the program in its repository,
+  then move the submodule.
+- **Imports.** An extension imports its own folder, `courier/`, packages and
+  `@uhlaka/sdk`, never the program's sources. Only `test/` and `scripts/`
+  import from `uhlaka/`.
+- **Versions (ADR 0096 d6).** Any change to an extension that ships raises its
+  manifest's `version` and adds `## <version>` at the top of its
+  `CHANGELOG.md` (`bun scripts/check-changelogs.ts`). A release is the tag
+  `<name>-v<version>`.
+- **Program versions (ADR 0096 d4).** `uhlakaMinVersion` is the first version
+  of the program an extension needs; the packing tool writes
+  `uhlakaMaxVersion` (the next minor while the program is 0.x) unless the
+  manifest says it.
+- **Signing (ADR 0096 d2).** Only the release workflow signs, with the secret
+  `UHLAKA_EXTENSION_KEY`. No key file is ever committed (`*.key.json` is
+  ignored).
+- **Before pushing:** `bun --cwd=uhlaka install`, `bun install`,
+  `bun run check`. Tests run through `bun scripts/test.ts`, which leaves out
+  the program's own.
+- **Language.** Everything here is in English.

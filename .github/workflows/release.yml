@@ -1,0 +1,72 @@
+name: Release
+
+# A tag <extension>-v<version>, such as stripe-v1.2.0, releases that extension
+# (ADR 0096): its package, signed with Uhlaka's key, its SHA-256 and its entry
+# in the list of extensions; then the list itself, catalog.json in the release
+# "catalog", which every site reads. The tag must be the manifest's version, and
+# the CHANGELOG.md must start with it.
+#
+# Run by hand with a tag, it releases that tag again; with "catalog", it only
+# makes the list again.
+on:
+  push:
+    tags: ['*-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The tag to release, such as stripe-v1.2.0, or "catalog" to make the list again'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ (inputs.tag && inputs.tag != 'catalog') && inputs.tag || github.ref }}
+          submodules: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun --cwd=uhlaka install --frozen-lockfile
+      - run: bun install
+      - name: Check
+        if: env.TAG != 'catalog'
+        run: bun run check
+      - name: Pack and sign
+        if: env.TAG != 'catalog'
+        env:
+          UHLAKA_EXTENSION_KEY: ${{ secrets.UHLAKA_EXTENSION_KEY }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/uhlaka.key.json"
+          printf '%s' "$UHLAKA_EXTENSION_KEY" > "$key"
+          bun scripts/release.ts "$TAG" "$key" dist
+          rm -f "$key"
+      - name: Publish
+        if: env.TAG != 'catalog'
+        run: |
+          notes="Install it in Extensions → From the list of extensions, or from this file. Signed with Uhlaka's key; its SHA-256 is in SHA256SUMS."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "$TAG" --notes "$notes"
+          fi
+      - name: The list of extensions
+        run: |
+          bun scripts/catalog.ts catalog.json
+          if gh release view catalog > /dev/null 2>&1; then
+            gh release upload catalog catalog.json --clobber
+          else
+            gh release create catalog catalog.json --title "The list of extensions" --notes "Read by every Uhlaka site (ADR 0096 d3). Replaced by each release." --latest=false
+          fi
