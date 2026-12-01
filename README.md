@@ -40,8 +40,10 @@ commit in the same pull request.
    update.
 2. Merge, then push the tag `<name>-v<version>` (`stripe-v1.2.0`).
 
-The workflow packs it with the program's tool, signs it with Uhlaka's key (the
-secret `UHLAKA_EXTENSION_KEY`, made with `bun uhlaka/tools/extension-key.ts`),
+The workflow packs it with the program's tool, signs it with Uhlaka's key
+`uhlaka-2026` (the secret `UHLAKA_EXTENSION_KEY`; fingerprint
+`7158 acff 61a7 d023 5622 71b1 3a59 e4bf`, which the admin shows as
+"Signed by Uhlaka"),
 publishes the file, its SHA-256 and its entry, and makes the list again:
 `catalog.json` in the release `catalog`.
 
