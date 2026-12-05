@@ -6,6 +6,12 @@
  * queued once, tried again with a growing wait, marks it paid too where the
  * webhook was never set up. A refund is an action on the order.
  *
+ * An order with a line that renews (ADR 0112) keeps the card at Stripe, for
+ * a customer Stripe makes; its renewals are then taken by the same card
+ * without the buyer (`checkout.again`), and a card Stripe will not charge
+ * so (one that asks the buyer to confirm) leaves the renewal for the buyer
+ * to pay from the order's page.
+ *
  * Every call to Stripe goes through `host.fetch`, to the hosts the manifest
  * declares; the keys are the owner's, kept as secrets.
  */
@@ -42,6 +48,8 @@ interface LentOrder {
   email: string;
   language: string;
   totals?: { total: number };
+  /** `renews`: every how many months the line is bought again (ADR 0112). */
+  lines?: { renews?: number }[];
 }
 
 async function settings(host: Host): Promise<Settings> {
@@ -132,6 +140,8 @@ export const actions = {
     const { secret_key } = await settings(host);
     const order = input.order;
     const language = order.language.split('-')[0] ?? '';
+    // A line that renews: the card is kept, for a customer of the account, to take the renewals by itself.
+    const keep = (order.lines ?? []).some((l) => typeof l.renews === 'number' && l.renews > 0);
     const session = await stripe(
       host,
       secret_key,
@@ -145,7 +155,8 @@ export const actions = {
         customer_email: order.email || undefined,
         locale: LOCALES.includes(language) ? language : 'auto',
         metadata: { order: order.id, number: order.number },
-        payment_intent_data: { metadata: { order: order.id, number: order.number } },
+        payment_intent_data: { metadata: { order: order.id, number: order.number }, ...(keep ? { setup_future_usage: 'off_session' } : {}) },
+        ...(keep ? { customer_creation: 'always' } : {}),
         line_items: { 0: { quantity: 1, price_data: { currency: order.currency.toLowerCase(), unit_amount: order.total, product_data: { name: `#${order.number}` } } } },
       },
     );
@@ -156,6 +167,39 @@ export const actions = {
     // In case the webhook is not set up, or does not come: the payment is asked about later.
     await host.later('check', { session: id }, FIRST_CHECK_MINUTES);
     return { redirect: url };
+  },
+
+  /**
+   * `checkout.again` (ADR 0112 d3): a renewal taken by the card that paid the
+   * earlier order, without the buyer. Any refusal, a card that asks the buyer
+   * to confirm included, answers not paid, and the buyer is sent the order.
+   */
+  async again(input: { method: string; order: LentOrder & { total: number }; earlier: string }, host: Host): Promise<{ paid: boolean }> {
+    const earlier = await paymentOf(host, { order: input.earlier, state: 'paid' });
+    if (!earlier?.intent) return { paid: false };
+    const { secret_key } = await settings(host);
+    const intent = await stripe(host, secret_key, 'GET', `/payment_intents/${encodeURIComponent(earlier.intent)}`);
+    const customer = typeof intent.customer === 'string' ? intent.customer : '';
+    const method = typeof intent.payment_method === 'string' ? intent.payment_method : '';
+    if (!customer || !method) return { paid: false };
+    const order = input.order;
+    let made: Record<string, unknown>;
+    try {
+      made = await stripe(
+        host,
+        secret_key,
+        'POST',
+        '/payment_intents',
+        { amount: order.total, currency: order.currency.toLowerCase(), customer, payment_method: method, off_session: true, confirm: true, metadata: { order: order.id, number: order.number, renews: input.earlier } },
+        `again-${order.id}`,
+      );
+    } catch {
+      return { paid: false };
+    }
+    const id = String(made.id ?? '');
+    if (made.status !== 'succeeded' || !id) return { paid: false };
+    await host.collections.insert('payments', { session: id, order: order.id, number: order.number, amount: order.total, currency: order.currency, intent: id, state: 'paid' });
+    return { paid: true };
   },
 
   /** Stripe's webhook: a session paid, or a payment refunded on Stripe's dashboard. */

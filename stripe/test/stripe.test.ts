@@ -77,6 +77,36 @@ describe('the Stripe extension', () => {
     expect(later).toEqual([{ action: 'check', input: { session: 'cs_1' }, minutes: 15 }]);
   });
 
+  test('an order with a line that renews keeps the card for a customer; one without does not', async () => {
+    const { host, sent } = fakeHost(() => ({ body: { id: 'cs_2', url: 'https://checkout.stripe.com/c/pay/cs_2' } }));
+    await actions.pay({ method: 'card', order: { ...order, lines: [{ renews: 1 }, {}] }, back: 'https://example.com/_/order/s' }, host);
+    await actions.pay({ method: 'card', order: { ...order, lines: [{}] }, back: 'https://example.com/_/order/s' }, host);
+    const [kept, once] = sent.map((s) => Object.fromEntries(new URLSearchParams(s.body)));
+    expect(kept).toMatchObject({ customer_creation: 'always', 'payment_intent_data[setup_future_usage]': 'off_session' });
+    expect(once).not.toHaveProperty('customer_creation');
+    expect(once).not.toHaveProperty('payment_intent_data[setup_future_usage]');
+  });
+
+  test('a renewal is taken by the card kept, without the buyer; a card that asks them, or none kept, is not', async () => {
+    let refuse = false;
+    const { host, rows, sent } = fakeHost((method, url) => {
+      if (method === 'GET') return { body: url.endsWith('/pi_none') ? { id: 'pi_none', customer: null, payment_method: 'pm_1' } : { id: 'pi_1', customer: 'cus_1', payment_method: 'pm_1' } };
+      return refuse ? { status: 402, body: { error: { message: 'authentication_required' } } } : { body: { id: 'pi_2', status: 'succeeded' } };
+    });
+    rows.payments!.push({ id: 'p1', session: 'cs_1', order: 'ord_1', state: 'paid', intent: 'pi_1' }, { id: 'p2', session: 'cs_9', order: 'ord_9', state: 'paid', intent: 'pi_none' });
+    const renewal = { ...order, id: 'ord_2', number: 8, total: 3500 };
+    expect(await actions.again({ method: 'card', order: renewal, earlier: 'ord_1' }, host)).toEqual({ paid: true });
+    const charge = sent.find((s) => s.method === 'POST')!;
+    expect(charge.url).toBe('https://api.stripe.com/v1/payment_intents');
+    expect(charge.headers['idempotency-key']).toBe('again-ord_2');
+    expect(Object.fromEntries(new URLSearchParams(charge.body))).toMatchObject({ amount: '3500', currency: 'ron', customer: 'cus_1', payment_method: 'pm_1', off_session: 'true', confirm: 'true', 'metadata[renews]': 'ord_1' });
+    expect(rows.payments!.at(-1)).toMatchObject({ order: 'ord_2', intent: 'pi_2', state: 'paid', amount: 3500 });
+    refuse = true;
+    expect(await actions.again({ method: 'card', order: { ...renewal, id: 'ord_3' }, earlier: 'ord_1' }, host)).toEqual({ paid: false });
+    expect(await actions.again({ method: 'card', order: { ...renewal, id: 'ord_4' }, earlier: 'ord_9' }, host)).toEqual({ paid: false });
+    expect(await actions.again({ method: 'card', order: { ...renewal, id: 'ord_5' }, earlier: 'ord_404' }, host)).toEqual({ paid: false });
+  });
+
   test('without a key it says where to add one', async () => {
     const { host, rows } = fakeHost(() => ({ body: {} }));
     rows.settings = [];

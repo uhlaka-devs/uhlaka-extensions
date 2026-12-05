@@ -1,0 +1,170 @@
+{
+  "name": "subscriptions",
+  "displayName": "Subscriptions",
+  "description": "Plans that renew, sold by the shop and drawn with the site's theme (ADR 0112). A plan gives its buyer a member level while it lasts; it renews every so many months by the card the provider keeps, or by an order sent to the buyer to pay. Members follow and stop theirs in My account.",
+  "version": "1.0.0",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0-alpha.16",
+  "uses": [
+    "published",
+    "members",
+    "mail",
+    "orders"
+  ],
+  "collections": [
+    {
+      "name": "subscriptions",
+      "label": "Subscriptions",
+      "fields": [
+        { "key": "key", "label": "Key", "kind": "text", "unique": true },
+        { "key": "visitor", "label": "Visitor", "kind": "text" },
+        { "key": "email", "label": "E-mail", "kind": "text" },
+        { "key": "plan", "label": "Plan", "kind": "text" },
+        { "key": "product", "label": "Product", "kind": "text" },
+        { "key": "level", "label": "Member level", "kind": "text" },
+        { "key": "months", "label": "Months", "kind": "number" },
+        { "key": "state", "label": "State", "kind": "choice", "options": ["active", "renewing", "stopped", "ended"] },
+        { "key": "started", "label": "Started", "kind": "datetime" },
+        { "key": "until", "label": "Until", "kind": "datetime" },
+        { "key": "order", "label": "Last order paid", "kind": "text" },
+        { "key": "renewal", "label": "Renewal waiting", "kind": "text" },
+        { "key": "ended", "label": "Ended", "kind": "datetime" }
+      ]
+    },
+    {
+      "name": "periods",
+      "label": "Periods paid",
+      "fields": [
+        { "key": "key", "label": "Key", "kind": "text", "unique": true },
+        { "key": "order", "label": "Order", "kind": "text" },
+        { "key": "visitor", "label": "Visitor", "kind": "text" },
+        { "key": "subscription", "label": "Subscription", "kind": "text" },
+        { "key": "plan", "label": "Plan", "kind": "text" },
+        { "key": "from", "label": "From", "kind": "datetime" },
+        { "key": "until", "label": "Until", "kind": "datetime" }
+      ]
+    },
+    {
+      "name": "settings",
+      "label": "Settings",
+      "fields": [
+        { "key": "grace_days", "label": "Days a member keeps their level while a renewal waits for payment", "kind": "number", "initial": 7 },
+        { "key": "mail_started", "label": "Tell a member by e-mail when their subscription starts", "kind": "boolean", "initial": true },
+        { "key": "mail_ended", "label": "Tell a member by e-mail when their subscription ends", "kind": "boolean", "initial": true }
+      ]
+    }
+  ],
+  "actions": [
+    { "name": "paid", "label": "Start or extend a subscription paid for", "uses": ["published", "members", "mail", "orders"], "reads": ["subscriptions", "periods", "settings"], "writes": ["subscriptions", "periods"] },
+    { "name": "refunded", "label": "End a subscription refunded", "uses": ["members", "mail", "orders"], "reads": ["subscriptions", "periods", "settings"], "writes": ["subscriptions"] },
+    { "name": "renew", "label": "Renew the subscriptions due, and end those not paid", "uses": ["published", "members", "mail", "orders"], "reads": ["subscriptions", "settings"], "writes": ["subscriptions"] },
+    { "name": "joined", "label": "Give a new account the subscriptions bought before it", "uses": ["members"], "reads": ["subscriptions"], "writes": ["subscriptions", "periods"] },
+    { "name": "forget", "label": "Forget a visitor who left", "reads": ["subscriptions", "periods"], "writes": ["subscriptions", "periods"] },
+    { "name": "stop", "label": "Stop renewing", "uses": ["published", "members"], "reads": ["subscriptions"], "writes": ["subscriptions"] },
+    { "name": "stopOrder", "label": "Stop renewing", "on": "order", "uses": ["orders"], "reads": ["subscriptions"], "writes": ["subscriptions"] },
+    { "name": "status", "label": "Your subscription", "uses": ["published", "members"], "reads": ["subscriptions"] },
+    { "name": "mine", "label": "My subscriptions", "uses": ["published", "members"], "reads": ["subscriptions"] },
+    { "name": "subscribers", "label": "Subscribers", "reads": ["subscriptions"] },
+    { "name": "data", "label": "What it keeps of a visitor", "uses": ["members"], "reads": ["subscriptions", "periods"] },
+    { "name": "report", "label": "Subscriptions", "uses": ["published"], "reads": ["subscriptions", "periods"] }
+  ],
+  "jobs": [
+    { "action": "renew", "everyMinutes": 60 }
+  ],
+  "types": [
+    {
+      "trait": "plan",
+      "name": "Plans",
+      "singular": "Plan",
+      "sells": true,
+      "fields": [
+        { "key": "months", "label": "Renews every … months", "kind": "number", "renews": true },
+        { "key": "level", "label": "Member level it gives", "kind": "text" }
+      ],
+      "parts": [
+        { "id": "status", "label": "Your subscription", "shows": "visitor", "action": "status", "place": "before" }
+      ],
+      "columns": [
+        { "id": "subscribers", "label": "Subscribers", "action": "subscribers" }
+      ],
+      "page": ["header", "trait:status", "body", "buy", "block:stop"]
+    }
+  ],
+  "answers": [
+    { "question": "account.section", "action": "mine", "title": "Subscriptions" },
+    { "question": "account.data", "action": "data" }
+  ],
+  "routes": [
+    { "path": "stop", "action": "stop", "methods": ["POST"] }
+  ],
+  "blocks": [
+    { "name": "stop", "label": "Stop renewing", "group": "forms", "route": "stop", "submit": "Stop renewing", "sent": "Your subscription will not renew." },
+    { "name": "mine", "label": "Subscriptions of this visitor", "group": "lists", "shows": "visitor", "action": "mine" }
+  ],
+  "events": [
+    { "on": "order.paid", "action": "paid" },
+    { "on": "order.refunded", "action": "refunded" },
+    { "on": "account.made", "action": "joined" },
+    { "on": "account.removed", "action": "forget" }
+  ],
+  "mails": [
+    { "name": "started", "subject": "Your subscription on {site} has started", "text": "Hello {name},\n\nYour subscription on {site} has started. What it gives you is open to you now:\n\n{link}\n\nYou follow it, and stop it from renewing, in your account." },
+    { "name": "ended", "subject": "Your subscription on {site} has ended", "text": "Hello {name},\n\nYour subscription on {site} has ended. You can take it again at any time:\n\n{link}" }
+  ],
+  "views": [
+    { "spec": "uhlaka.view/1", "id": "subscriptions.settings", "title": "Subscriptions", "place": "settings", "type": "form", "collection": "settings", "singleton": true },
+    { "spec": "uhlaka.view/1", "id": "subscriptions.report", "title": "Subscriptions", "place": "stats", "type": "report", "action": "report" },
+    { "spec": "uhlaka.view/1", "id": "subscriptions.order", "title": "Subscription", "place": "orders", "type": "list", "collection": "periods", "fields": ["plan", "from", "until"], "filter": [{ "field": "order", "op": "eq", "value": { "$order": true } }], "create": false, "edit": false, "delete": false }
+  ],
+  "messages": {
+    "ro": {
+      "Subscriptions": "Abonamente",
+      "Subscription": "Abonament",
+      "Plans": "Planuri",
+      "Plan": "Plan",
+      "Periods paid": "Perioade plătite",
+      "Settings": "Setări",
+      "Key": "Cheie",
+      "Visitor": "Vizitator",
+      "E-mail": "E-mail",
+      "Product": "Produs",
+      "Member level": "Nivel de membru",
+      "Months": "Luni",
+      "State": "Stare",
+      "Started": "Început",
+      "Until": "Până la",
+      "Last order paid": "Ultima comandă plătită",
+      "Renewal waiting": "Reînnoire în așteptare",
+      "Ended": "Încheiat",
+      "Order": "Comandă",
+      "From": "De la",
+      "Days a member keeps their level while a renewal waits for payment": "Câte zile își păstrează un membru nivelul cât timp o reînnoire așteaptă plata",
+      "Tell a member by e-mail when their subscription starts": "Anunță membrul pe e-mail când îi începe abonamentul",
+      "Tell a member by e-mail when their subscription ends": "Anunță membrul pe e-mail când i se încheie abonamentul",
+      "Start or extend a subscription paid for": "Începe sau prelungește un abonament plătit",
+      "End a subscription refunded": "Încheie un abonament rambursat",
+      "Renew the subscriptions due, and end those not paid": "Reînnoiește abonamentele scadente și le încheie pe cele neplătite",
+      "Give a new account the subscriptions bought before it": "Dă unui cont nou abonamentele cumpărate înainte",
+      "Forget a visitor who left": "Uită un vizitator care a plecat",
+      "Stop renewing": "Oprește reînnoirea",
+      "Your subscription": "Abonamentul tău",
+      "My subscriptions": "Abonamentele mele",
+      "Subscribers": "Abonați",
+      "What it keeps of a visitor": "Ce păstrează despre un vizitator",
+      "Renews every … months": "Se reînnoiește la fiecare … luni",
+      "Member level it gives": "Nivelul de membru pe care îl dă",
+      "Your subscription will not renew.": "Abonamentul tău nu se va mai reînnoi.",
+      "Subscriptions of this visitor": "Abonamentele vizitatorului",
+      "Your subscription on {site} has started": "Abonamentul tău pe {site} a început",
+      "Hello {name},\n\nYour subscription on {site} has started. What it gives you is open to you now:\n\n{link}\n\nYou follow it, and stop it from renewing, in your account.": "Bună, {name},\n\nAbonamentul tău pe {site} a început. Ce îți oferă e deschis acum pentru tine:\n\n{link}\n\nÎl urmărești și îi oprești reînnoirea din contul tău.",
+      "Your subscription on {site} has ended": "Abonamentul tău pe {site} s-a încheiat",
+      "Hello {name},\n\nYour subscription on {site} has ended. You can take it again at any time:\n\n{link}": "Bună, {name},\n\nAbonamentul tău pe {site} s-a încheiat. Îl poți relua oricând:\n\n{link}",
+      "Active": "Active",
+      "Started in this time": "Începute în acest interval",
+      "Ended in this time": "Încheiate în acest interval",
+      "Active by plan": "Active pe planuri",
+      "Started by plan": "Începute pe planuri",
+      "Ended by plan": "Încheiate pe planuri"
+    }
+  }
+}
