@@ -113,6 +113,20 @@ describe('cancelling', () => {
   });
 });
 
+describe('the owner', () => {
+  test('a booking cancelled in the calendar gives its time back', async () => {
+    const { host, rows } = fresh();
+    await book(host, '/services/haircut/', { date: '2026-12-10', time: '10:00' });
+    // The calendar changes the state only.
+    rows.bookings![0]!.state = 'cancelled';
+    await book(host, '/services/haircut/', { date: '2026-12-10', time: '10:00', name: 'Ion' });
+    expect(rows.bookings!.map((b) => [b.name, b.state, b.key])).toEqual([
+      ['Ana Pop', 'cancelled', `haircut:2026-12-10T10:00:1:x:${rows.bookings![0]!.id}`],
+      ['Ion', 'confirmed', 'haircut:2026-12-10T10:00:1'],
+    ]);
+  });
+});
+
 describe('booking a paid service', () => {
   test('held and sent to an order of it; two places; paid, confirmed; refunded, cancelled', async () => {
     const { host, rows, moved, mail, orders } = fresh();

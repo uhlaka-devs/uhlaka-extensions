@@ -319,10 +319,19 @@ export async function freeTimes(host: Host, service: Service, settings: Settings
  */
 async function takeSeat(host: Host, service: Service, start: string, row: Row): Promise<Row | null> {
   for (let n = 1; n <= service.places; n++) {
+    const key = `${service.entry.slug}:${start}:${n}`;
     try {
-      return await host.collections.insert('bookings', { ...row, key: `${service.entry.slug}:${start}:${n}` });
+      return await host.collections.insert('bookings', { ...row, key });
     } catch {
-      // Taken: the next seat.
+      // A booking the owner cancelled in the calendar still holds its key: given back, and tried again.
+      const [held] = (await host.collections.find('bookings', { where: { key }, limit: 1 })).rows;
+      if (held?.state !== 'cancelled') continue;
+      await host.collections.update('bookings', String(held.id), freed(held));
+      try {
+        return await host.collections.insert('bookings', { ...row, key });
+      } catch {
+        // Taken meanwhile: the next seat.
+      }
     }
   }
   return null;
