@@ -1,0 +1,194 @@
+{
+  "name": "bookings",
+  "displayName": "Bookings",
+  "description": "Appointments, free or paid (ADR 0114). Each service has its minutes, its places at once and its weekly hours; visitors book a free time on its page, paid ones through the shop. The calendar is in the Shop, the bookings in My account, and every booking is told by e-mail.",
+  "version": "1.0.0",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0-alpha.16",
+  "uses": [
+    "published",
+    "members",
+    "mail",
+    "orders"
+  ],
+  "collections": [
+    {
+      "name": "bookings",
+      "label": "Bookings",
+      "fields": [
+        { "key": "key", "label": "Place", "kind": "text", "unique": true },
+        { "key": "label", "label": "Booking", "kind": "text" },
+        { "key": "start", "label": "Starts", "kind": "datetime" },
+        { "key": "end", "label": "Ends", "kind": "datetime" },
+        { "key": "at", "label": "Starts (UTC)", "kind": "number" },
+        { "key": "service", "label": "Service", "kind": "text" },
+        { "key": "title", "label": "Service's name", "kind": "text" },
+        { "key": "name", "label": "Name", "kind": "text" },
+        { "key": "email", "label": "E-mail", "kind": "text" },
+        { "key": "phone", "label": "Phone", "kind": "text" },
+        { "key": "visitor", "label": "Visitor", "kind": "text" },
+        { "key": "state", "label": "State", "kind": "choice", "options": ["held", "confirmed", "cancelled"] },
+        { "key": "order", "label": "Order", "kind": "text" },
+        { "key": "held", "label": "Held until (UTC)", "kind": "number" },
+        { "key": "secret", "label": "Secret", "kind": "secret" },
+        { "key": "reminded", "label": "Reminded", "kind": "boolean" },
+        { "key": "note", "label": "Note", "kind": "longtext" },
+        { "key": "made", "label": "Made", "kind": "datetime" }
+      ]
+    },
+    {
+      "name": "settings",
+      "label": "Settings",
+      "fields": [
+        { "key": "zone", "label": "Time zone the hours are in", "kind": "text", "initial": "Europe/Bucharest" },
+        { "key": "closed", "label": "Days closed (one date a line, such as 2026-12-25)", "kind": "longtext" },
+        { "key": "hold_minutes", "label": "Minutes a paid booking waits for its payment", "kind": "number", "initial": 30 },
+        { "key": "cancel", "label": "Visitors may cancel a free booking themselves", "kind": "boolean", "initial": true },
+        { "key": "cancel_hours", "label": "Up to how many hours before", "kind": "number", "initial": 24 },
+        { "key": "remind", "label": "Send a reminder", "kind": "boolean", "initial": true },
+        { "key": "remind_hours", "label": "How many hours before", "kind": "number", "initial": 24 }
+      ]
+    }
+  ],
+  "actions": [
+    { "name": "book", "label": "Book a time", "uses": ["published", "members", "mail", "orders"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
+    { "name": "cancel", "label": "Cancel a booking", "uses": ["published", "mail"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
+    { "name": "paid", "label": "Confirm a booking paid for", "uses": ["published", "mail", "orders"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
+    { "name": "refunded", "label": "Cancel a booking refunded", "uses": ["mail", "orders"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
+    { "name": "tick", "label": "Release bookings not paid, and send reminders", "uses": ["mail"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
+    { "name": "forget", "label": "Forget a visitor who left", "uses": ["mail"], "reads": ["bookings"], "writes": ["bookings"] },
+    { "name": "mine", "label": "My bookings", "uses": ["published", "members"], "reads": ["bookings", "settings"] },
+    { "name": "booked", "label": "Booked", "reads": ["bookings"] },
+    { "name": "data", "label": "What it keeps of a visitor", "uses": ["members"], "reads": ["bookings"] },
+    { "name": "report", "label": "Bookings", "uses": ["published"], "reads": ["bookings"] }
+  ],
+  "jobs": [
+    { "action": "tick", "everyMinutes": 5 }
+  ],
+  "types": [
+    {
+      "trait": "service",
+      "name": "Services",
+      "singular": "Service",
+      "sells": true,
+      "fields": [
+        { "key": "minutes", "label": "Minutes it lasts", "kind": "number" },
+        { "key": "places", "label": "Places at once", "kind": "number" },
+        { "key": "hours", "label": "Weekly hours (such as Mon-Fri 09:00-17:00; Sat 10:00-13:00)", "kind": "text" },
+        { "key": "every", "label": "Starts every … minutes (the minutes it lasts when empty)", "kind": "number" },
+        { "key": "ahead", "label": "Days ahead that may be booked", "kind": "number" },
+        { "key": "notice", "label": "Hours of notice, at least", "kind": "number" }
+      ],
+      "columns": [
+        { "id": "booked", "label": "Booked", "action": "booked" }
+      ],
+      "page": ["header", "body", "block:book"]
+    }
+  ],
+  "answers": [
+    { "question": "account.section", "action": "mine", "title": "Bookings" },
+    { "question": "account.data", "action": "data" }
+  ],
+  "routes": [
+    { "path": "book", "action": "book", "methods": ["POST"] },
+    { "path": "cancel", "action": "cancel", "methods": ["GET", "POST"] }
+  ],
+  "blocks": [
+    {
+      "name": "book",
+      "label": "Book",
+      "group": "forms",
+      "route": "book",
+      "submit": "Book",
+      "fields": [
+        { "key": "date", "label": "Day", "kind": "date", "required": true },
+        { "key": "time", "label": "Time (leave it empty to see the free times)", "kind": "time" },
+        { "key": "name", "label": "Name", "kind": "text", "required": true },
+        { "key": "email", "label": "E-mail", "kind": "email", "required": true },
+        { "key": "phone", "label": "Phone", "kind": "phone", "required": true }
+      ]
+    },
+    { "name": "mine", "label": "Bookings of this visitor", "group": "lists", "shows": "visitor", "action": "mine" }
+  ],
+  "events": [
+    { "on": "order.paid", "action": "paid" },
+    { "on": "order.refunded", "action": "refunded" },
+    { "on": "account.removed", "action": "forget" }
+  ],
+  "mails": [
+    { "name": "booked", "subject": "Booked on {site}", "text": "Hello {name},\n\nYour booking on {site} is confirmed. Its day, time and place are on its page:\n\n{link}\n\nSee you then." },
+    { "name": "cancelled", "subject": "Your booking on {site} is cancelled", "text": "Hello {name},\n\nYour booking on {site} is cancelled. You can book another time at any moment:\n\n{link}" },
+    { "name": "reminder", "subject": "Your booking on {site} is soon", "text": "Hello {name},\n\nThis is a reminder of your booking on {site}. Its day and time are on its page:\n\n{link}\n\nSee you then." }
+  ],
+  "views": [
+    { "spec": "uhlaka.view/1", "id": "bookings.calendar", "title": "Bookings", "place": "shop", "type": "calendar", "collection": "bookings", "date": "start", "name": "label", "create": false },
+    { "spec": "uhlaka.view/1", "id": "bookings.settings", "title": "Bookings", "place": "settings", "type": "form", "collection": "settings", "singleton": true },
+    { "spec": "uhlaka.view/1", "id": "bookings.report", "title": "Bookings", "place": "stats", "type": "report", "action": "report" },
+    { "spec": "uhlaka.view/1", "id": "bookings.order", "title": "Booking", "place": "orders", "type": "list", "collection": "bookings", "fields": ["title", "start", "state", "note"], "filter": [{ "field": "order", "op": "eq", "value": { "$order": true } }], "create": false, "edit": false, "delete": false }
+  ],
+  "messages": {
+    "ro": {
+      "Bookings": "Programări",
+      "Booking": "Programare",
+      "Services": "Servicii",
+      "Service": "Serviciu",
+      "Settings": "Setări",
+      "Place": "Loc",
+      "Starts": "Începe",
+      "Ends": "Se termină",
+      "Starts (UTC)": "Începe (UTC)",
+      "Service's name": "Numele serviciului",
+      "Name": "Nume",
+      "E-mail": "E-mail",
+      "Phone": "Telefon",
+      "Visitor": "Vizitator",
+      "State": "Stare",
+      "held": "așteaptă plata",
+      "confirmed": "confirmată",
+      "cancelled": "anulată",
+      "Order": "Comandă",
+      "Held until (UTC)": "Ținută până la (UTC)",
+      "Secret": "Secret",
+      "Reminded": "Amintită",
+      "Note": "Notă",
+      "Made": "Făcută",
+      "Time zone the hours are in": "Fusul orar al programului",
+      "Days closed (one date a line, such as 2026-12-25)": "Zile închise (o dată pe rând, de exemplu 2026-12-25)",
+      "Minutes a paid booking waits for its payment": "Câte minute așteaptă plata o programare plătită",
+      "Visitors may cancel a free booking themselves": "Vizitatorii își pot anula singuri o programare gratuită",
+      "Up to how many hours before": "Cu până la câte ore înainte",
+      "Send a reminder": "Trimite o amintire",
+      "How many hours before": "Cu câte ore înainte",
+      "Book a time": "Programează o oră",
+      "Cancel a booking": "Anulează o programare",
+      "Confirm a booking paid for": "Confirmă o programare plătită",
+      "Cancel a booking refunded": "Anulează o programare rambursată",
+      "Release bookings not paid, and send reminders": "Eliberează programările neplătite și trimite amintirile",
+      "Forget a visitor who left": "Uită un vizitator care a plecat",
+      "My bookings": "Programările mele",
+      "Booked": "Programate",
+      "What it keeps of a visitor": "Ce păstrează despre un vizitator",
+      "Minutes it lasts": "Câte minute durează",
+      "Places at once": "Locuri în același timp",
+      "Weekly hours (such as Mon-Fri 09:00-17:00; Sat 10:00-13:00)": "Program săptămânal (de exemplu Lu-Vi 09:00-17:00; Sâ 10:00-13:00)",
+      "Starts every … minutes (the minutes it lasts when empty)": "Începe la fiecare … minute (cât durează, dacă e gol)",
+      "Days ahead that may be booked": "Cu câte zile înainte se poate programa",
+      "Hours of notice, at least": "Cu cel puțin câte ore înainte",
+      "Book": "Programează-te",
+      "Day": "Ziua",
+      "Time (leave it empty to see the free times)": "Ora (las-o goală ca să vezi orele libere)",
+      "Bookings of this visitor": "Programările vizitatorului",
+      "Booked on {site}": "Programare confirmată pe {site}",
+      "Hello {name},\n\nYour booking on {site} is confirmed. Its day, time and place are on its page:\n\n{link}\n\nSee you then.": "Bună, {name},\n\nProgramarea ta pe {site} este confirmată. Ziua, ora și locul sunt pe pagina ei:\n\n{link}\n\nNe vedem atunci.",
+      "Your booking on {site} is cancelled": "Programarea ta pe {site} a fost anulată",
+      "Hello {name},\n\nYour booking on {site} is cancelled. You can book another time at any moment:\n\n{link}": "Bună, {name},\n\nProgramarea ta pe {site} a fost anulată. Poți alege oricând altă oră:\n\n{link}",
+      "Your booking on {site} is soon": "Programarea ta pe {site} se apropie",
+      "Hello {name},\n\nThis is a reminder of your booking on {site}. Its day and time are on its page:\n\n{link}\n\nSee you then.": "Bună, {name},\n\nÎți amintim de programarea ta pe {site}. Ziua și ora sunt pe pagina ei:\n\n{link}\n\nNe vedem atunci.",
+      "Coming": "Urmează",
+      "Booked in this time": "Făcute în acest interval",
+      "Cancelled in this time": "Anulate în acest interval",
+      "Coming by service": "Urmează, pe servicii",
+      "Booked by service": "Făcute, pe servicii"
+    }
+  }
+}
