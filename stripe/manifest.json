@@ -2,9 +2,9 @@
   "name": "stripe",
   "displayName": "Stripe",
   "description": "Card payments at checkout through Stripe Checkout: the buyer pays on Stripe's page and comes back to the order, which is marked paid when Stripe confirms it. Refunds from the order, in the Orders screen. Needs a Stripe account's secret key and, for the confirmations, a webhook pointed at this site.",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "publisher": "uhlaka",
-  "uhlakaMinVersion": "0.1.0",
+  "uhlakaMinVersion": "0.1.0-alpha.16",
   "egress": [
     "api.stripe.com",
     "checkout.stripe.com"
@@ -120,6 +120,17 @@
       ]
     },
     {
+      "name": "again",
+      "label": "Take a renewal by the card kept",
+      "reads": [
+        "settings",
+        "payments"
+      ],
+      "writes": [
+        "payments"
+      ]
+    },
+    {
       "name": "checkOrder",
       "label": "Check the card payment",
       "on": "order",
@@ -166,6 +177,10 @@
     }
   ],
   "answers": [
+    {
+      "question": "checkout.again",
+      "action": "again"
+    },
     {
       "question": "checkout.payment",
       "action": "pay",
@@ -237,6 +252,7 @@
       "Pay by card": "Plată cu cardul",
       "Hear from Stripe": "Ascultă Stripe",
       "Check a payment": "Verifică o plată",
+      "Take a renewal by the card kept": "Încasează o reînnoire cu cardul păstrat",
       "Check the card payment": "Verifică plata cu cardul",
       "Refund by card": "Rambursează pe card",
       "Card": "Card",
