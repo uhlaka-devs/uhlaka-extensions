@@ -1,0 +1,178 @@
+{
+  "name": "newsletter",
+  "displayName": "Newsletter",
+  "description": "A newsletter kept by the site (ADR 0115). Visitors sign up with the block Sign up and confirm by e-mail; each issue is an entry, a page of the site, sent to the subscribers when it is published. Every message says how to leave, and mail programs offer it with one click.",
+  "version": "1.0.0",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0-alpha.16",
+  "uses": [
+    "published",
+    "members",
+    "mail"
+  ],
+  "collections": [
+    {
+      "name": "subscribers",
+      "label": "Subscribers",
+      "fields": [
+        { "key": "email", "label": "E-mail", "kind": "text", "unique": true },
+        { "key": "name", "label": "Name", "kind": "text" },
+        { "key": "state", "label": "State", "kind": "choice", "options": ["waiting", "confirmed", "left"] },
+        { "key": "language", "label": "Language", "kind": "text" },
+        { "key": "visitor", "label": "Visitor", "kind": "text" },
+        { "key": "consent", "label": "Consent", "kind": "longtext" },
+        { "key": "joined", "label": "Signed up", "kind": "datetime" },
+        { "key": "confirmed", "label": "Confirmed", "kind": "datetime" },
+        { "key": "left", "label": "Left", "kind": "datetime" },
+        { "key": "asked", "label": "Asked to confirm (UTC)", "kind": "number" },
+        { "key": "secret", "label": "Secret", "kind": "secret" }
+      ]
+    },
+    {
+      "name": "issues",
+      "label": "Issues sent",
+      "fields": [
+        { "key": "key", "label": "Issue", "kind": "text", "unique": true },
+        { "key": "slug", "label": "Address", "kind": "text" },
+        { "key": "title", "label": "Title", "kind": "text" },
+        { "key": "state", "label": "State", "kind": "choice", "options": ["sending", "sent", "stopped"] },
+        { "key": "cursor", "label": "Sent up to", "kind": "text" },
+        { "key": "sent", "label": "Sent", "kind": "number" },
+        { "key": "failed", "label": "Not sent", "kind": "number" },
+        { "key": "started", "label": "Started", "kind": "datetime" },
+        { "key": "finished", "label": "Finished", "kind": "datetime" }
+      ]
+    },
+    {
+      "name": "settings",
+      "label": "Settings",
+      "fields": [
+        { "key": "waiting_days", "label": "Days a sign-up waits for its confirmation", "kind": "number", "initial": 7 }
+      ]
+    }
+  ],
+  "actions": [
+    { "name": "join", "label": "Sign up", "uses": ["mail"], "reads": ["subscribers"], "writes": ["subscribers"] },
+    { "name": "confirm", "label": "Confirm a sign-up", "reads": ["subscribers"], "writes": ["subscribers"] },
+    { "name": "leave", "label": "Leave the newsletter", "uses": ["mail"], "reads": ["subscribers"], "writes": ["subscribers"] },
+    { "name": "published", "label": "Send an issue published", "uses": ["published"], "reads": ["issues"], "writes": ["issues"] },
+    { "name": "send", "label": "Send the issue to the next subscribers", "uses": ["published", "mail"], "reads": ["issues", "subscribers"], "writes": ["issues"], "timeoutSeconds": 120 },
+    { "name": "tick", "label": "Forget sign-ups never confirmed", "uses": ["mail"], "reads": ["subscribers", "settings"], "writes": ["subscribers"] },
+    { "name": "forget", "label": "Forget a visitor who left", "uses": ["mail"], "reads": ["subscribers"], "writes": ["subscribers"] },
+    { "name": "mine", "label": "My newsletter", "uses": ["members"], "reads": ["subscribers"] },
+    { "name": "data", "label": "What it keeps of a visitor", "uses": ["members"], "reads": ["subscribers"] },
+    { "name": "sent", "label": "Sent", "reads": ["issues"] },
+    { "name": "report", "label": "Newsletter", "reads": ["subscribers", "issues"] }
+  ],
+  "jobs": [
+    { "action": "send", "everyMinutes": 1 },
+    { "action": "tick", "everyMinutes": 60 }
+  ],
+  "types": [
+    {
+      "trait": "issue",
+      "name": "Newsletter",
+      "singular": "Issue",
+      "dated": true,
+      "fields": [
+        { "key": "keep", "label": "Publish it on the site only, without sending it", "kind": "yesno" }
+      ],
+      "columns": [
+        { "id": "sent", "label": "Sent", "action": "sent" }
+      ],
+      "page": ["header", "body", "block:join"]
+    }
+  ],
+  "answers": [
+    { "question": "account.section", "action": "mine", "title": "Newsletter" },
+    { "question": "account.data", "action": "data" }
+  ],
+  "routes": [
+    { "path": "join", "action": "join", "methods": ["POST"] },
+    { "path": "confirm", "action": "confirm", "methods": ["GET", "POST"] },
+    { "path": "leave", "action": "leave", "methods": ["GET", "POST"] }
+  ],
+  "blocks": [
+    {
+      "name": "join",
+      "label": "Sign up",
+      "group": "forms",
+      "route": "join",
+      "submit": "Sign up",
+      "fields": [
+        { "key": "email", "label": "E-mail", "kind": "email", "required": true },
+        { "key": "name", "label": "Name (if you like)", "kind": "text" },
+        { "key": "consent", "label": "Send me this site's newsletter by e-mail. I can leave at any time, with the link in each message.", "kind": "consent" }
+      ]
+    }
+  ],
+  "events": [
+    { "on": "entry.published", "action": "published" },
+    { "on": "account.removed", "action": "forget" }
+  ],
+  "mails": [
+    { "name": "confirm", "subject": "Confirm your subscription to {site}", "text": "Hello {name},\n\nSomeone, we hope you, asked to receive the newsletter of {site} at this address. To confirm, open this page and press its button:\n\n{link}\n\nIf it was not you, do nothing: you will not hear from us again." },
+    { "name": "issue", "subject": "{title}", "text": "{text}\n\n—\nRead it on {site}: {link}\n\nYou receive this because you signed up for the newsletter of {site}. To stop receiving it: {unsubscribe}" }
+  ],
+  "views": [
+    { "spec": "uhlaka.view/1", "id": "newsletter.subscribers", "title": "Subscribers", "place": "people", "type": "list", "collection": "subscribers", "fields": ["email", "name", "state", "language", "confirmed", "left"], "create": false, "edit": false },
+    { "spec": "uhlaka.view/1", "id": "newsletter.settings", "title": "Newsletter", "place": "settings", "type": "form", "collection": "settings", "singleton": true },
+    { "spec": "uhlaka.view/1", "id": "newsletter.report", "title": "Newsletter", "place": "stats", "type": "report", "action": "report" }
+  ],
+  "messages": {
+    "ro": {
+      "Newsletter": "Newsletter",
+      "Issue": "Număr",
+      "Subscribers": "Abonați",
+      "Issues sent": "Numere trimise",
+      "Settings": "Setări",
+      "E-mail": "E-mail",
+      "Name": "Nume",
+      "State": "Stare",
+      "waiting": "așteaptă confirmarea",
+      "confirmed": "abonat",
+      "left": "dezabonat",
+      "Language": "Limba",
+      "Visitor": "Vizitator",
+      "Consent": "Acord",
+      "Signed up": "Înscris",
+      "Confirmed": "Confirmat",
+      "Left": "Plecat",
+      "Asked to confirm (UTC)": "Rugat să confirme (UTC)",
+      "Secret": "Secret",
+      "Address": "Adresă",
+      "Title": "Titlu",
+      "sending": "se trimite",
+      "sent": "trimis",
+      "stopped": "oprit",
+      "Sent up to": "Trimis până la",
+      "Sent": "Trimis",
+      "Not sent": "Netrimise",
+      "Started": "Început",
+      "Finished": "Terminat",
+      "Days a sign-up waits for its confirmation": "Câte zile așteaptă o înscriere confirmarea",
+      "Sign up": "Abonează-te",
+      "Confirm a sign-up": "Confirmă o înscriere",
+      "Leave the newsletter": "Dezabonează-te",
+      "Send an issue published": "Trimite un număr publicat",
+      "Send the issue to the next subscribers": "Trimite numărul următorilor abonați",
+      "Forget sign-ups never confirmed": "Uită înscrierile neconfirmate",
+      "Forget a visitor who left": "Uită un vizitator care a plecat",
+      "My newsletter": "Newsletterul meu",
+      "What it keeps of a visitor": "Ce păstrează despre un vizitator",
+      "Publish it on the site only, without sending it": "Doar publică-l pe site, fără să-l trimiți",
+      "Name (if you like)": "Nume (dacă vrei)",
+      "Send me this site's newsletter by e-mail. I can leave at any time, with the link in each message.": "Trimite-mi newsletterul acestui site pe e-mail. Pot renunța oricând, cu linkul din fiecare mesaj.",
+      "Confirm your subscription to {site}": "Confirmă abonarea la {site}",
+      "Hello {name},\n\nSomeone, we hope you, asked to receive the newsletter of {site} at this address. To confirm, open this page and press its button:\n\n{link}\n\nIf it was not you, do nothing: you will not hear from us again.": "Bună, {name},\n\nCineva, sperăm că tu, a cerut să primească newsletterul {site} la această adresă. Ca să confirmi, deschide pagina de mai jos și apasă butonul ei:\n\n{link}\n\nDacă nu ai fost tu, nu face nimic: nu te mai deranjăm.",
+      "{title}": "{title}",
+      "{text}\n\n—\nRead it on {site}: {link}\n\nYou receive this because you signed up for the newsletter of {site}. To stop receiving it: {unsubscribe}": "{text}\n\n—\nCitește-l pe {site}: {link}\n\nPrimești acest mesaj pentru că te-ai abonat la newsletterul {site}. Ca să nu-l mai primești: {unsubscribe}",
+      "Subscribed": "Abonați",
+      "Waiting to confirm": "Așteaptă confirmarea",
+      "Joined in this time": "Abonați în acest interval",
+      "Left in this time": "Plecați în acest interval",
+      "Issues": "Numere",
+      "Sent to": "Trimise la"
+    }
+  }
+}
