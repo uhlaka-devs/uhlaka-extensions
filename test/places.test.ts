@@ -16,6 +16,7 @@ const places: Record<string, Record<string, ViewPlace>> = {
   cargus: { 'cargus.settings': 'settings.delivery', 'cargus.shipments': 'orders' },
   'accounting-ro': { 'accounting-ro.settings': 'settings.invoices' },
   ai: { 'ai.providers': 'settings', 'ai.usage': 'stats' },
+  newsletter: { 'newsletter.subscribers': 'people', 'newsletter.settings': 'settings', 'newsletter.report': 'stats' },
 };
 
 test.each(Object.keys(places))('%s puts each screen where it belongs', async (name) => {
