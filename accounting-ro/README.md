@@ -13,7 +13,7 @@ its PDF on the order, where the buyer sees it.
      Date cont);
    - **SmartBill**: the account's e-mail and its API token (in SmartBill
      Cloud, Contul meu → Integrări → API);
-   - **FGO**: its private key (in FGO, Setări → Utilizatori → API); no e-mail.
+   - **FGO**: its private key for the API (in FGO's settings); no e-mail.
 
    Then the company's CIF and the series of the invoices. A storno series is
    optional (empty: the same series; SmartBill always uses the invoice's).

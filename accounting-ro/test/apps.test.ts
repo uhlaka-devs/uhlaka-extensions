@@ -184,7 +184,7 @@ describe('FGO', () => {
     const noPdf = courierHost(fgoAccount, fgoReplies({ '/v1/factura/print/abc': { body: '<html>' } }));
     expect((await actions.make({ question: 'invoice.make', order: anOrder() }, noPdf.host)).pdf).toBe('');
     const half = courierHost({ ...fgoAccount, secret: '' }, fgoReplies());
-    await expect(actions.make({ question: 'invoice.make', order: anOrder() }, half.host)).rejects.toThrow('FGO: the private key');
+    await expect(actions.make({ question: 'invoice.make', order: anOrder() }, half.host)).rejects.toThrow("FGO: the API's private key is missing");
     expect(half.calls).toEqual([]);
   });
 });

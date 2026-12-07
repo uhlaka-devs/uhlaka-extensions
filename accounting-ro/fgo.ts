@@ -144,7 +144,7 @@ async function send(host: Host, path: string, form: Record<string, string>): Pro
 
 export const fgo: App = {
   title: 'FGO',
-  missing: (s) => (!s.secret ? 'the private key (Setări → Utilizatori → API) is missing' : !s.cif ? "the company's CIF is missing" : !s.series ? "the invoices' series is missing" : ''),
+  missing: (s) => (!s.secret ? "the API's private key is missing" : !s.cif ? "the company's CIF is missing" : !s.series ? "the invoices' series is missing" : ''),
   make: async (host, s, order) => send(host, '/factura/emitere', await invoiceOf(order, s)),
   storno: async (host, s, _order, of) => send(host, '/factura/stornare', await stornoOf(s, of)),
 };
