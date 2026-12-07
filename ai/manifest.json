@@ -1,10 +1,10 @@
 {
   "name": "ai",
   "displayName": "AI writing",
-  "description": "Writes and rewrites a block's words, translates a page into its language or into every language of the site, writes a page's description and its title for search engines, and describes a block's pictures from the pictures themselves, with Claude or OpenAI. What it writes comes back as a change, to look at before saving.",
-  "version": "1.4.1",
+  "description": "Writes and rewrites a block's words, translates a page into its language or into every language of the site, writes a page's description and its title for search engines, describes a block's pictures from the pictures themselves, and each picture uploaded to the library, with Claude or OpenAI. What it writes comes back as a change, to look at before saving.",
+  "version": "1.5.0",
   "publisher": "uhlaka",
-  "uhlakaMinVersion": "0.1.0",
+  "uhlakaMinVersion": "0.1.0-alpha.17",
   "egress": ["api.anthropic.com", "api.openai.com"],
   "collections": [
     { "name": "providers", "label": "Providers", "fields": [
@@ -27,7 +27,8 @@
     { "name": "translate", "label": "Translate this page", "on": "page", "each": "language", "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 300 },
     { "name": "describe", "label": "Write the description", "on": "page", "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 120 },
     { "name": "title", "label": "Write the title for search engines", "on": "page", "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 120 },
-    { "name": "pictures", "label": "Describe the pictures", "on": "block", "pictures": true, "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 180 }
+    { "name": "pictures", "label": "Describe the pictures", "on": "block", "pictures": true, "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 180 },
+    { "name": "library", "label": "Describe the library's pictures", "on": "media", "pictures": true, "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 180 }
   ],
   "views": [
     { "spec": "uhlaka.view/1", "id": "ai.providers", "title": "AI providers", "place": "settings", "type": "list", "collection": "providers", "fields": ["name", { "field": "kind", "display": "badge" }, "model", "api_key", "default"] },
@@ -52,6 +53,7 @@
       "Write the description": "Scrie descrierea",
       "Write the title for search engines": "Scrie titlul pentru motoarele de căutare",
       "Describe the pictures": "Descrie pozele",
+      "Describe the library's pictures": "Descrie pozele din bibliotecă",
       "AI providers": "Furnizori AI",
       "AI usage": "Folosirea AI"
     }

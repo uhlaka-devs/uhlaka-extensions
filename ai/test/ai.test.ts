@@ -255,6 +255,22 @@ describe('search engines and pictures (ADR 0059)', () => {
     await expect(actions.pictures({ block: gallery, language: 'en', site }, avif)).rejects.toThrow('cannot be shown to the model');
   });
 
+  test('the library\'s pictures are described from the pictures and their names (ADR 0119)', async () => {
+    const { host, sent, usage } = fakeHost(ANTHROPIC, () => ({ body: claude(['An oak table in a bright room', '  ']) }));
+    const { pictures } = await actions.library({ pictures: [{ src: '/media/a.webp', name: 'oak-table.webp' }, { src: '/media/b.webp', name: 'IMG_1234.webp' }, { src: 'https://elsewhere.example/c.jpg', name: 'c.jpg' }], language: 'ro', site }, host);
+    // A picture the model said nothing of is left out, for a person to describe.
+    expect(pictures).toEqual([{ src: '/media/a.webp', alt: 'An oak table in a bright room' }]);
+    const content = (sent[0]?.body.messages as { content: { type: string; text?: string }[] }[])[0]?.content ?? [];
+    expect(content.map((c) => c.type)).toEqual(['image', 'image', 'text']);
+    expect(content[2]?.text).toContain('oak-table.webp');
+    expect(String(sent[0]?.body.system)).toContain('Write in Romanian');
+    expect(usage[0]?.action).toBe('library');
+    // Nothing it can look at: nothing is asked, nothing is given back.
+    const avif = { ...host, picture: async () => ({ type: 'image/avif', data: 'x' }) };
+    expect(await actions.library({ pictures: [{ src: '/media/a.avif', name: 'a.avif' }], language: 'en', site }, avif)).toEqual({ pictures: [] });
+    expect(sent).toHaveLength(1);
+  });
+
   test('OpenAI is shown the pictures in its own way', async () => {
     const picture = { type: 'image/png', data: 'AAAA' };
     const ask = { system: 's', prompt: 'p', effort: 'low' as const, images: [picture] };

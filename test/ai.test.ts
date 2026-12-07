@@ -22,8 +22,8 @@ describe('the package', () => {
     const text = await Bun.file(file).text();
     const { pkg, problems } = parseExtension(JSON.parse(text));
     expect(problems).toEqual([]);
-    expect(pkg?.manifest.actions.map((a) => `${a.name}:${a.on}:${a.each}`)).toEqual(['write:block:null', 'translate:page:language', 'describe:page:null', 'title:page:null', 'pictures:block:null']);
-    expect(pkg?.manifest.actions.filter((a) => a.pictures).map((a) => a.name)).toEqual(['pictures']);
+    expect(pkg?.manifest.actions.map((a) => `${a.name}:${a.on}:${a.each}`)).toEqual(['write:block:null', 'translate:page:language', 'describe:page:null', 'title:page:null', 'pictures:block:null', 'library:media:null']);
+    expect(pkg?.manifest.actions.filter((a) => a.pictures).map((a) => a.name)).toEqual(['pictures', 'library']);
     const store = await Store.open(join(dir, 'site.db'));
     const called: string[] = [];
     const host = extensionHost(store, {
