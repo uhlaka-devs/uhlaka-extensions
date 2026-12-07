@@ -70,6 +70,11 @@
           "initial": true
         },
         {
+          "key": "site",
+          "label": "FGO only: your site's address, as authorised in FGO's API settings",
+          "kind": "text"
+        },
+        {
           "key": "test",
           "label": "FGO's test environment (invoices that are not real)",
           "kind": "boolean",
@@ -128,6 +133,7 @@
         "storno_series",
         "management",
         "collect",
+        "site",
         "test"
       ]
     }
@@ -149,7 +155,8 @@
       "smartbill": "SmartBill",
       "fgo": "FGO",
       "E-mail of the account (Oblio, SmartBill)": "Emailul contului (Oblio, SmartBill)",
-      "API secret (Oblio), API token (SmartBill) or private key (FGO)": "Secretul API (Oblio), tokenul API (SmartBill) sau cheia privată (FGO)"
+      "API secret (Oblio), API token (SmartBill) or private key (FGO)": "Secretul API (Oblio), tokenul API (SmartBill) sau cheia privată (FGO)",
+      "FGO only: your site's address, as authorised in FGO's API settings": "Doar FGO: adresa site-ului tău, așa cum e autorizată în Setări API din FGO"
     }
   }
 }

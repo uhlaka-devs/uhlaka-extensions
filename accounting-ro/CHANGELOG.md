@@ -4,6 +4,14 @@
 
 FGO's test environment: ticked in the settings, the invoices are made at
 `api-testuat.fgo.ro`, with an account made at testuat.fgo.ro, and are not real.
+Tried there on 2026-12-07: an invoice and its storno were made.
+
+"Your site's address" for FGO: FGO refuses a call whose `PlatformaUrl` its
+account has not authorised (Setări → eCommerce → Setări API), and an account
+authorises its own site. Empty, it is still `https://uhlaka.org`.
+
+The invoice's PDF is waited for 20 seconds at most: FGO's link can hang, and
+the action then failed although the invoice was made.
 
 ## 1.2.0
 

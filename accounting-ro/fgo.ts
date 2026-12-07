@@ -16,8 +16,16 @@ type Host = import('@uhlaka/sdk').ExtensionHost;
 export const API = 'https://api.fgo.ro/v1';
 /** FGO's test environment (UAT), with an account of its own made at testuat.fgo.ro: its invoices are not real. */
 export const TEST_API = 'https://api-testuat.fgo.ro/v1';
-/** What FGO is told of the platform that calls it, which it asks of every call. */
+/**
+ * What FGO is told of the platform that calls it, which it asks of every call
+ * and refuses unless the account authorised it (Setări → eCommerce → Setări
+ * API): the site's own address from the settings, else this.
+ */
 export const PLATFORM = 'https://uhlaka.org';
+/** How long the invoice's PDF is waited for: FGO's link can hang, and the invoice is made by then. */
+export const limits = { pdfSeconds: 20 };
+
+export const platformOf = (s: Settings): string => (s.site ?? '').trim().replace(/\/+$/, '') || PLATFORM;
 
 const lei = (bani: number): string => (Math.round(bani) / 100).toFixed(2);
 const text = (value: unknown, max: number): string =>
@@ -68,7 +76,7 @@ export async function invoiceOf(order: Order, s: Settings): Promise<Record<strin
     Text: `Comanda ${order.number}`,
     IdExtern: text(order.id, 36),
     VerificareDuplicat: 'true',
-    PlatformaUrl: PLATFORM,
+    PlatformaUrl: platformOf(s),
     'Client[Denumire]': name,
     'Client[Tip]': company ? 'PJ' : 'PF',
     'Client[Email]': text(b.email || order.email, 120),
@@ -111,7 +119,7 @@ export async function stornoOf(s: Settings, of: { series: string; number: string
     Numar: of.number,
     ...(s.storno_series ? { SerieStorno: s.storno_series } : {}),
     DataEmitere: new Date().toISOString().slice(0, 10),
-    PlatformaUrl: PLATFORM,
+    PlatformaUrl: platformOf(s),
   };
 }
 
@@ -133,7 +141,10 @@ async function pdfOf(host: Host, link: string): Promise<string> {
   }
   if (url.protocol !== 'https:' || !(url.hostname === 'fgo.ro' || url.hostname.endsWith('.fgo.ro'))) return '';
   try {
-    const answer = await host.fetch(link, { as: 'base64' });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), limits.pdfSeconds * 1000)));
+    const answer = await Promise.race([host.fetch(link, { as: 'base64' }), late]).finally(() => clearTimeout(timer));
+    if (!answer) return '';
     return answer.status < 400 && answer.body.startsWith('JVBER') ? answer.body : '';
   } catch {
     return '';

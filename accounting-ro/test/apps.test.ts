@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { courierHost, PDF, type Reply } from '../../courier/test/host.ts';
 import { actions } from '../index.ts';
-import { codeOf, hashOf, invoiceOf as fgoInvoice, stornoOf as fgoStorno } from '../fgo.ts';
+import { codeOf, hashOf, limits, invoiceOf as fgoInvoice, stornoOf as fgoStorno } from '../fgo.ts';
 import { paymentOf, invoiceOf as sbInvoice, stornoOf as sbStorno, taxName } from '../smartbill.ts';
 import { account, anOrder } from './answers.ts';
 
@@ -175,6 +175,30 @@ describe('FGO', () => {
     expect(calls[0]!.url.href).toBe('https://api-testuat.fgo.ro/v1/factura/emitere');
     await actions.storno({ question: 'invoice.storno', order: anOrder(), invoice: { series: 'UH', number: '17' } }, host);
     expect(calls.at(-2)!.url.href).toBe('https://api-testuat.fgo.ro/v1/factura/stornare');
+  });
+
+  test("tells FGO the site's own address when it is set, else uhlaka.org", async () => {
+    const own = courierHost({ ...fgoAccount, site: ' https://shop.example.ro/ ' }, fgoReplies());
+    await actions.make({ question: 'invoice.make', order: anOrder() }, own.host);
+    expect(new URLSearchParams(own.calls[0]!.body).get('PlatformaUrl')).toBe('https://shop.example.ro');
+    await actions.storno({ question: 'invoice.storno', order: anOrder(), invoice: { series: 'UH', number: '17' } }, own.host);
+    expect(new URLSearchParams(own.calls.at(-2)!.body).get('PlatformaUrl')).toBe('https://shop.example.ro');
+    const plain = courierHost(fgoAccount, fgoReplies());
+    await actions.make({ question: 'invoice.make', order: anOrder() }, plain.host);
+    expect(new URLSearchParams(plain.calls[0]!.body).get('PlatformaUrl')).toBe('https://uhlaka.org');
+  });
+
+  test("an invoice's PDF that does not come in time is left out, and the invoice is kept", async () => {
+    const { host } = courierHost(fgoAccount, fgoReplies());
+    const fetch = host.fetch.bind(host);
+    host.fetch = ((url: string, init?: never) => (url.includes('/print/') ? new Promise(() => {}) : fetch(url, init))) as typeof host.fetch;
+    const before = limits.pdfSeconds;
+    limits.pdfSeconds = 0.05;
+    try {
+      expect(await actions.make({ question: 'invoice.make', order: anOrder() }, host)).toMatchObject({ series: 'UH', number: '17', pdf: '' });
+    } finally {
+      limits.pdfSeconds = before;
+    }
   });
 
   test('says what FGO answered, and what is missing; a link elsewhere is not fetched', async () => {
