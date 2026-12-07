@@ -105,6 +105,27 @@ export const actions = {
     }, images.length);
     return { block: withPictureWords(input.block, images.map(({ picture }, i) => ({ at: picture.at, alt: (texts[i] ?? '').trim().slice(0, 300) }))) };
   },
+
+  /**
+   * Describes pictures of the media library that have no words (ADR 0119):
+   * run by the program after a picture is uploaded, and from Media's
+   * "Describe every picture without a description", at most twelve at a time.
+   * The model sees each picture and its name in the library, nothing else; a
+   * picture it cannot look at is left out, for a person to describe.
+   */
+  async library(input: { pictures: { src: string; name: string }[]; language: string; site: Site }, host: Host) {
+    const chosen = input.pictures.filter((p) => typeof p?.src === 'string').slice(0, MAX_PICTURES);
+    const seen = await Promise.all(chosen.map((p) => host.picture(p.src)));
+    const images = seen.flatMap((image, i) => (image && LOOKABLE.has(image.type) ? [{ image, picture: chosen[i] as (typeof chosen)[number] }] : []));
+    if (!images.length) return { pictures: [] };
+    const texts = await ask(host, 'library', {
+      system: `You write the words that describe pictures of the website "${input.site.name}", for people who cannot see them and for search engines. Write in ${languageName(input.language)}.\n${RULES}\nThere is one place for each picture, in the order they are shown: say in at most 125 characters what the picture shows. Do not begin with "picture of" or "image of". Do not guess names of people or places; a file's name may hint at what it shows, but a name a camera gave (IMG_1234) says nothing.`,
+      prompt: `${images.length} picture(s), in order. Their names in the library:\n${listed(images.map(({ picture }, i) => ({ place: String(i + 1), text: String(picture.name ?? '').slice(0, 120) })))}`,
+      effort: 'low',
+      images: images.map(({ image }) => image),
+    }, images.length);
+    return { pictures: images.map(({ picture }, i) => ({ src: picture.src, alt: (texts[i] ?? '').trim().slice(0, 300) })).filter((p) => p.alt) };
+  },
 };
 
 /** At most this many pictures are described at once: a gallery's first twelve. */
