@@ -26,7 +26,7 @@ describe('the Romanian accounting software integration, as the program reads it'
     const { problems, pkg } = parseExtension({ format: EXTENSION_FORMAT, manifest, code: 'export const actions = {}' });
     expect(problems).toEqual([]);
     for (const a of pkg!.manifest.actions) expect(Object.keys(actions)).toContain(a.name);
-    expect(pkg!.manifest.egress).toEqual(['www.oblio.eu']);
+    expect(pkg!.manifest.egress).toEqual(['www.oblio.eu', 'ws.smartbill.ro', 'api.fgo.ro', '*.fgo.ro']);
     expect(pkg!.manifest.answers.map((a) => [a.question, a.action])).toEqual([
       ['invoice.make', 'make'],
       ['invoice.storno', 'storno'],

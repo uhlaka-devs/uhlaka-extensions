@@ -1,5 +1,11 @@
 # Changes
 
+## 1.2.0
+
+SmartBill and FGO beside Oblio: choose the software in the settings. SmartBill
+with the account's e-mail and API token, FGO with its private key. The tests
+answer each API in its place; try the first invoices on a real account.
+
 ## 1.1.1
 
 Published from `uhlaka-extensions`, signed with Uhlaka's key (ADR 0096). Works

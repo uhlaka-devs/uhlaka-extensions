@@ -1,19 +1,23 @@
 /**
  * Romanian accounting software integration (ADR 0081 d4), an extension in the fourth format: it
  * answers the shop's `invoice.make` and `invoice.storno` with an invoice made
- * by the owner's invoicing app (Oblio for now), which reports it to
+ * by the owner's invoicing app (Oblio, SmartBill or FGO), which reports it to
  * e-Factura (SPV) itself. It makes no invoice of its own and keeps none: the
  * shop keeps what it answers on the order.
  */
+import { fgo } from './fgo.ts';
 import { oblio } from './oblio.ts';
+import { smartbill } from './smartbill.ts';
 
 type Host = import('@uhlaka/sdk').ExtensionHost;
 
 /** The extension's settings, the first row of `settings`. */
 export interface Settings {
   id: string;
-  app: 'oblio';
+  app: 'oblio' | 'smartbill' | 'fgo';
+  /** The account's e-mail (Oblio, SmartBill); FGO needs none. */
   email: string;
+  /** Oblio's API secret, SmartBill's API token, or FGO's private key. */
   secret: string;
   /** The company's tax code (CIF), as the app knows it. */
   cif: string;
@@ -57,9 +61,8 @@ export interface App {
   storno: (host: Host, settings: Settings, order: Order, of: { series: string; number: string }) => Promise<Made & { pdf: string }>;
 }
 
-/** Each invoicing app is a file of its own behind `App`: Oblio first, SmartBill and FGO later. */
-
-export const APPS: Record<Settings['app'], App> = { oblio };
+/** Each invoicing app is a file of its own behind `App`. */
+export const APPS: Record<Settings['app'], App> = { oblio, smartbill, fgo };
 
 /** The app the owner chose, with settings it can use; otherwise what to add, and where. */
 export async function ready(host: Host): Promise<{ app: App; settings: Settings }> {
