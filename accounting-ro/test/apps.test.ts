@@ -169,6 +169,14 @@ describe('FGO', () => {
     expect([storno.series, storno.number]).toEqual(['STF', '3']);
   });
 
+  test('with its test environment ticked, the same calls go to api-testuat.fgo.ro', async () => {
+    const { host, calls } = courierHost({ ...fgoAccount, test: true }, fgoReplies());
+    await actions.make({ question: 'invoice.make', order: anOrder() }, host);
+    expect(calls[0]!.url.href).toBe('https://api-testuat.fgo.ro/v1/factura/emitere');
+    await actions.storno({ question: 'invoice.storno', order: anOrder(), invoice: { series: 'UH', number: '17' } }, host);
+    expect(calls.at(-2)!.url.href).toBe('https://api-testuat.fgo.ro/v1/factura/stornare');
+  });
+
   test('says what FGO answered, and what is missing; a link elsewhere is not fetched', async () => {
     const refused = courierHost(fgoAccount, fgoReplies({ '/v1/factura/emitere': { body: { Success: false, Message: 'Hash invalid' } } }));
     await expect(actions.make({ question: 'invoice.make', order: anOrder() }, refused.host)).rejects.toThrow('FGO answered 200: Hash invalid');

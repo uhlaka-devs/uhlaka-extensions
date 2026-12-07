@@ -1,5 +1,10 @@
 # Changes
 
+## 1.2.1
+
+FGO's test environment: ticked in the settings, the invoices are made at
+`api-testuat.fgo.ro`, with an account made at testuat.fgo.ro, and are not real.
+
 ## 1.2.0
 
 SmartBill and FGO beside Oblio: choose the software in the settings. SmartBill

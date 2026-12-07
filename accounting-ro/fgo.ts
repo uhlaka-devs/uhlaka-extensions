@@ -3,7 +3,8 @@
  * d4). Its API, at `https://api.fgo.ro/v1`, takes a form for each call,
  * signed by a hash: SHA-1, in capitals, of the company's code, the private
  * key from FGO's settings and the client's name (for a new invoice) or the
- * invoice's number (for its storno). `/factura/emitere` makes the invoice in
+ * invoice's number (for its storno). With "FGO's test environment" ticked, the
+ * same calls go to `https://api-testuat.fgo.ro/v1`, whose invoices are not real. `/factura/emitere` makes the invoice in
  * the owner's series and `/factura/stornare` its storno; each answers the
  * invoice's link. FGO numbers and keeps it, and sends it to e-Factura (SPV)
  * when the account is set so.
@@ -13,6 +14,8 @@ import type { App, Made, Order, Settings } from './index.ts';
 type Host = import('@uhlaka/sdk').ExtensionHost;
 
 export const API = 'https://api.fgo.ro/v1';
+/** FGO's test environment (UAT), with an account of its own made at testuat.fgo.ro: its invoices are not real. */
+export const TEST_API = 'https://api-testuat.fgo.ro/v1';
 /** What FGO is told of the platform that calls it, which it asks of every call. */
 export const PLATFORM = 'https://uhlaka.org';
 
@@ -33,8 +36,8 @@ export async function hashOf(code: string, key: string, about: string): Promise<
 }
 
 /** What FGO answers: `{ Success, Message, Factura }`. */
-async function call(host: Host, path: string, form: Record<string, string>): Promise<Record<string, unknown>> {
-  const answer = await host.fetch(`${API}${path}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(form).toString() });
+async function call(host: Host, s: Settings, path: string, form: Record<string, string>): Promise<Record<string, unknown>> {
+  const answer = await host.fetch(`${s.test ? TEST_API : API}${path}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(form).toString() });
   let parsed: Record<string, unknown> | null = null;
   try {
     const value: unknown = JSON.parse(answer.body);
@@ -137,14 +140,14 @@ async function pdfOf(host: Host, link: string): Promise<string> {
   }
 }
 
-async function send(host: Host, path: string, form: Record<string, string>): Promise<Made & { pdf: string }> {
-  const made = madeOf(await call(host, path, form));
+async function send(host: Host, s: Settings, path: string, form: Record<string, string>): Promise<Made & { pdf: string }> {
+  const made = madeOf(await call(host, s, path, form));
   return { ...made, pdf: await pdfOf(host, made.link) };
 }
 
 export const fgo: App = {
   title: 'FGO',
   missing: (s) => (!s.secret ? "the API's private key is missing" : !s.cif ? "the company's CIF is missing" : !s.series ? "the invoices' series is missing" : ''),
-  make: async (host, s, order) => send(host, '/factura/emitere', await invoiceOf(order, s)),
-  storno: async (host, s, _order, of) => send(host, '/factura/stornare', await stornoOf(s, of)),
+  make: async (host, s, order) => send(host, s, '/factura/emitere', await invoiceOf(order, s)),
+  storno: async (host, s, _order, of) => send(host, s, '/factura/stornare', await stornoOf(s, of)),
 };
