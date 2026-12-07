@@ -28,6 +28,10 @@ export interface Settings {
   management: string;
   /** Mark a paid order's invoice as collected. */
   collect: boolean;
+  /** FGO only: the site's address, as authorised in FGO's API settings; '' for uhlaka.org. */
+  site?: string;
+  /** FGO only: its test environment, whose invoices are not real. */
+  test?: boolean;
 }
 
 /** An order as the shop lends it to an extension that uses `orders` (ADR 0065 d9, ADR 0081 d3). Money is in bani, with VAT. */
