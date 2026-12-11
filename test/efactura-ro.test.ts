@@ -17,7 +17,7 @@ import { packExtension } from '../uhlaka/tools/pack-extension.ts';
 import { actions } from '../efactura-ro/index.ts';
 import manifest from '../efactura-ro/manifest.json';
 
-const SELLER = { name: 'Atelier SRL', street: 'Str. Lungă 12', town: 'Brașov', region: 'Brașov', postcode: '500000', country: 'RO', vatId: 'RO12345678', registration: 'J08/123/2020', email: 'facturi@atelier.ro' };
+const SELLER = { name: 'Atelier SRL', street: 'Str. Lungă 12', town: 'Brașov', region: 'Brașov', postcode: '500000', country: 'RO', vatId: 'RO12345674', registration: 'J08/123/2020', email: 'facturi@atelier.ro' };
 
 describe('e-Factura (Romania), as the program reads it', () => {
   test('a valid extension that hears the site’s invoices, reads orders, and calls only ANAF', () => {
@@ -90,7 +90,7 @@ describe('packed and run by the program', () => {
       const { file } = await packExtension('efactura-ro', folder);
       const text = await Bun.file(file).text();
       await host.install(text, (await host.offer(text)).sha256);
-      await store.saveExtensionRow('efactura-ro', 'settings', { cif: 'RO12345678', client_id: 'c', client_secret: 's', test: true });
+      await store.saveExtensionRow('efactura-ro', 'settings', { cif: 'RO12345674', client_id: 'c', client_secret: 's', test: true });
       await store.saveExtensionRow('efactura-ro', 'connection', { access: 'a1', refresh: 'r1', expires: Date.now() + 80 * 86_400_000, environment: 'test' });
 
       const shop = await openShop(store);
@@ -106,7 +106,7 @@ describe('packed and run by the program', () => {
 
       // The queued upload, as the clock runs it.
       await host.run('efactura-ro', 'upload', { input: { invoice: invoice.id }, tries: 0 });
-      expect(out[0]?.url).toBe('https://api.anaf.ro/test/FCTEL/rest/uploadb2c?standard=UBL&cif=12345678');
+      expect(out[0]?.url).toBe('https://api.anaf.ro/test/FCTEL/rest/uploadb2c?standard=UBL&cif=12345674');
       const sentFile = out[0]?.body ?? '';
       expect(sentFile).toContain('urn:efactura.mfinante.ro:CIUS-RO:1.0.1');
       expect(sentFile).toContain('<cbc:CityName>SECTOR1</cbc:CityName><cbc:PostalZone>010061</cbc:PostalZone><cbc:CountrySubentity>RO-B</cbc:CountrySubentity>');

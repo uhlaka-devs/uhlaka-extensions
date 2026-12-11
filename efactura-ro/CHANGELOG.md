@@ -10,5 +10,7 @@ accepted with ANAF's signed ZIP kept on the order, refused with ANAF's
 reasons, or not sent. Signing in once with the owner's certificate
 (OAuth at logincert.anaf.ro), the tokens renewed by themselves. ANAF's test
 environment can be chosen. Needs Uhlaka 0.1.0-alpha.18 (`host.invoices.sent`).
-Tried against ANAF as its documentation describes it; not yet with a real
+The seller's CIF is checked by its control digit before anything is sent.
+Four sample files (a person, a company, Bucharest, a credit note) passed
+ANAF's validator with a real CIF (2026-12-11); not yet sent with a real
 certificate.

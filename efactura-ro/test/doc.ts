@@ -8,7 +8,7 @@ export const SELLER: InvoiceDoc['seller'] = {
   region: 'Brașov',
   postcode: '500000',
   country: 'RO',
-  vatId: 'RO12345678',
+  vatId: 'RO12345674',
   registration: 'J08/123/2020',
   email: 'facturi@atelier.ro',
   phone: '0268 000 000',

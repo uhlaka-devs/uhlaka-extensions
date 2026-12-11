@@ -9,10 +9,10 @@ import { deflateRawSync } from 'node:zlib';
 import { testHost, type Answer } from '@uhlaka/sdk';
 import { actions, PLACE } from '../index.ts';
 import { attribute, authorizeUrl, errorsOf, unzip } from '../anaf.ts';
-import { CIUS_RO, ciusRo, countyCode, NO_CNP, NotSendable, routeOf, sectorOf } from '../ubl.ts';
+import { CIUS_RO, cifValid, ciusRo, countyCode, NO_CNP, NotSendable, routeOf, sectorOf } from '../ubl.ts';
 import { aDoc, SELLER } from './doc.ts';
 
-const SETTINGS = { id: 's1', cif: 'RO12345678', client_id: 'client', client_secret: 'secret', test: true };
+const SETTINGS = { id: 's1', cif: 'RO12345674', client_id: 'client', client_secret: 'secret', test: true };
 const SIGNED = { id: 'c1', access: 'access-1', refresh: 'refresh-1', expires: Date.now() + 80 * 86_400_000, environment: 'test' };
 
 /** A ZIP of stored files, as ANAF's descarcare gives one (deflated here). */
@@ -35,14 +35,14 @@ function zipOf(files: Record<string, string>): string {
 
 describe('the file under CIUS-RO', () => {
   test('CIUS-RO, no Peppol profile or electronic address; counties by their codes; a person by thirteen zeros', () => {
-    const file = ciusRo(aDoc(), 'RO12345678');
+    const file = ciusRo(aDoc(), 'RO12345674');
     expect(file).toContain(`<cbc:CustomizationID>${CIUS_RO}</cbc:CustomizationID>`);
     expect(file).not.toContain('ProfileID');
     expect(file).not.toContain('EndpointID');
     expect(file).toContain('<cbc:CityName>Brașov</cbc:CityName><cbc:PostalZone>500000</cbc:PostalZone><cbc:CountrySubentity>RO-BV</cbc:CountrySubentity>');
     expect(file).toContain('<cbc:CountrySubentity>RO-CJ</cbc:CountrySubentity>');
     // The seller: its VAT number, and the trade register's number as its registration.
-    expect(file).toContain('<cac:PartyTaxScheme><cbc:CompanyID>RO12345678</cbc:CompanyID>');
+    expect(file).toContain('<cac:PartyTaxScheme><cbc:CompanyID>RO12345674</cbc:CompanyID>');
     expect(file).toContain('<cbc:RegistrationName>Atelier Ceramica SRL</cbc:RegistrationName><cbc:CompanyID>J08/123/2020</cbc:CompanyID>');
     expect(file).toContain(`<cbc:RegistrationName>Ana Pop</cbc:RegistrationName><cbc:CompanyID>${NO_CNP}</cbc:CompanyID>`);
     expect(file).toContain('<cbc:PaymentMeansCode>30</cbc:PaymentMeansCode>');
@@ -57,19 +57,19 @@ describe('the file under CIUS-RO', () => {
 
   test('a company by its tax code; a buyer abroad; a credit note; a seller not registered for VAT', () => {
     const company = aDoc({ buyer: { ...aDoc().buyer, company: { name: 'Pop Design SRL', taxCode: 'RO123456', registration: 'J12/1/2021' } } });
-    let file = ciusRo(company, '12345678');
+    let file = ciusRo(company, '12345674');
     expect(file).toContain('<cac:PartyTaxScheme><cbc:CompanyID>RO123456</cbc:CompanyID>');
     expect(file).toContain('<cbc:RegistrationName>Pop Design SRL</cbc:RegistrationName><cbc:CompanyID>123456</cbc:CompanyID>');
     expect(routeOf(company)).toEqual({ standard: 'UBL', endpoint: 'upload', extern: false });
 
     const abroad = aDoc({ buyer: { ...aDoc().buyer, street: 'Hauptstraße 1', town: 'Berlin', county: 'Berlin', postcode: '10115', country: 'DE' } });
-    file = ciusRo(abroad, '12345678');
+    file = ciusRo(abroad, '12345674');
     expect(file).toContain('<cbc:CountrySubentity>Berlin</cbc:CountrySubentity><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode>');
     expect(file).not.toContain(NO_CNP);
     expect(routeOf(abroad)).toEqual({ standard: 'UBL', endpoint: 'upload', extern: true });
 
     const credit = aDoc({ kind: 'credit', number: 'CN-0001', of: { number: 'UH-0001', issued: '2026-12-01' } });
-    file = ciusRo(credit, '12345678');
+    file = ciusRo(credit, '12345674');
     expect(file).toContain('<CreditNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"');
     expect(file).toContain('<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>');
     expect(file).toContain('<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>UH-0001</cbc:ID>');
@@ -77,27 +77,31 @@ describe('the file under CIUS-RO', () => {
     expect(routeOf(credit).standard).toBe('CN');
 
     const small = aDoc({ charged: false, seller: { ...SELLER, vatId: '' }, vat: [{ rate: 0, category: 'O', taxable: 13999, amount: 0 }] });
-    file = ciusRo(small, '12345678');
+    file = ciusRo(small, '12345674');
     expect(file).not.toContain('<cac:PartyTaxScheme><cbc:CompanyID>RO');
-    expect(file).toContain('<cbc:RegistrationName>Atelier Ceramica SRL</cbc:RegistrationName><cbc:CompanyID>12345678</cbc:CompanyID><cbc:CompanyLegalForm>J08/123/2020</cbc:CompanyLegalForm>');
+    expect(file).toContain('<cbc:RegistrationName>Atelier Ceramica SRL</cbc:RegistrationName><cbc:CompanyID>12345674</cbc:CompanyID><cbc:CompanyLegalForm>J08/123/2020</cbc:CompanyLegalForm>');
     expect(file).toContain('<cbc:TaxExemptionReasonCode>VATEX-EU-O</cbc:TaxExemptionReasonCode>');
   });
 
   test('Bucharest by its sector; what ANAF would refuse is said before sending', () => {
     const bucharest = aDoc({ buyer: { ...aDoc().buyer, street: 'Calea Victoriei 1', town: 'București', county: 'București', postcode: '030167' } });
-    expect(ciusRo(bucharest, '12345678')).toContain('<cbc:CityName>SECTOR3</cbc:CityName><cbc:PostalZone>030167</cbc:PostalZone><cbc:CountrySubentity>RO-B</cbc:CountrySubentity>');
+    expect(ciusRo(bucharest, '12345674')).toContain('<cbc:CityName>SECTOR3</cbc:CityName><cbc:PostalZone>030167</cbc:PostalZone><cbc:CountrySubentity>RO-B</cbc:CountrySubentity>');
     expect(sectorOf('Bucuresti, Sector 6', '')).toBe('SECTOR6');
     expect(countyCode('Jud. Bistrița-Năsăud')).toBe('RO-BN');
     expect(countyCode('satu mare')).toBe('RO-SM');
     expect(countyCode('RO-IS')).toBe('RO-IS');
     expect(countyCode('Mun. București')).toBe('RO-B');
     expect(countyCode('Transilvania')).toBe('');
+    expect(cifValid('RO12345674')).toBe(true);
+    expect(cifValid('4221306')).toBe(true);
+    expect(cifValid('12345678')).toBe(false);
+    expect(() => ciusRo(aDoc(), '12345678')).toThrow('the seller\'s CIF "12345678" is not one');
     const wrong = aDoc({ buyer: { ...aDoc().buyer, county: 'Transilvania' }, currency: 'EUR' });
-    expect(() => ciusRo(wrong, 'RO12345678')).toThrow(NotSendable);
-    expect(() => ciusRo(wrong, 'RO12345678')).toThrow('the buyer: the county "Transilvania" is not one of Romania\'s');
-    expect(() => ciusRo(wrong, 'RO12345678')).toThrow('in lei (RON) only');
+    expect(() => ciusRo(wrong, 'RO12345674')).toThrow(NotSendable);
+    expect(() => ciusRo(wrong, 'RO12345674')).toThrow('the buyer: the county "Transilvania" is not one of Romania\'s');
+    expect(() => ciusRo(wrong, 'RO12345674')).toThrow('in lei (RON) only');
     const noSector = aDoc({ buyer: { ...aDoc().buyer, town: 'București', county: 'Bucuresti', postcode: '' } });
-    expect(() => ciusRo(noSector, '12345678')).toThrow('names its sector');
+    expect(() => ciusRo(noSector, '12345674')).toThrow('names its sector');
   });
 });
 
@@ -136,7 +140,7 @@ describe('ANAF answered', () => {
     expect(later).toEqual([{ action: 'upload', input: { invoice: 'o9:invoice' }, minutes: 0 }]);
     // Used once.
     expect(((await actions.anaf({ query: { code: 'the-code', state } }, host)) as typeof stranger).page.blocks[0]?.content.body[0]?.children[0]?.text).toContain('was not started');
-    expect(((await actions.status({}, host)) as { say: string }).say).toContain('Signed in to ANAF (test environment) for CIF 12345678');
+    expect(((await actions.status({}, host)) as { say: string }).say).toContain('Signed in to ANAF (test environment) for CIF 12345674');
   });
 
   test('an invoice made: kept, sent to uploadb2c, its index said on the order; then accepted, the signed ZIP on the order', async () => {
@@ -164,7 +168,7 @@ describe('ANAF answered', () => {
     expect(later).toEqual([{ action: 'upload', input: { invoice: 'o1:invoice' }, minutes: 0 }]);
 
     await actions.upload({ input: { invoice: 'o1:invoice' }, tries: 0 }, host);
-    expect(calls[0]?.url.href).toBe('https://api.anaf.ro/test/FCTEL/rest/uploadb2c?standard=UBL&cif=12345678');
+    expect(calls[0]?.url.href).toBe('https://api.anaf.ro/test/FCTEL/rest/uploadb2c?standard=UBL&cif=12345674');
     expect(rows.sent?.[0]).toMatchObject({ state: 'sent', index: '5012345678' });
     expect(sent['o1:invoice']).toMatchObject({ state: 'sent', reference: '5012345678' });
     expect(later[1]).toEqual({ action: 'check', input: { invoice: 'o1:invoice', round: 0 }, minutes: 2 });
@@ -205,11 +209,11 @@ describe('ANAF answered', () => {
       },
       reply: (u): Answer => {
         expect(u.pathname).toBe('/test/FCTEL/rest/upload');
-        return { body: '<header ExecutionStatus="1"><Errors errorMessage="Nu aveti drept in SPV pentru CIF=12345678"/></header>' };
+        return { body: '<header ExecutionStatus="1"><Errors errorMessage="Nu aveti drept in SPV pentru CIF=12345674"/></header>' };
       },
     });
     await actions.upload({ input: { invoice: 'a:invoice' }, tries: 0 }, host);
-    expect(sent['a:invoice']).toMatchObject({ state: 'refused', said: 'Nu aveti drept in SPV pentru CIF=12345678' });
+    expect(sent['a:invoice']).toMatchObject({ state: 'refused', said: 'Nu aveti drept in SPV pentru CIF=12345674' });
     await actions.upload({ input: { invoice: 'b:invoice' }, tries: 0 }, host);
     expect(calls).toHaveLength(1);
     expect(rows.sent?.[1]?.state).toBe('failed');

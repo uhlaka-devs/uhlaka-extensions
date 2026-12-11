@@ -105,6 +105,18 @@ const meansCode = (doc: InvoiceDoc): string => (doc.payment.id === 'transfer' ? 
 /** The digits of a Romanian tax code (CIF), without `RO`: `RO12345678` gives `12345678`. */
 export const cifDigits = (code: string): string => code.replace(/\s+/g, '').replace(/^RO/i, '');
 
+/**
+ * Whether a Romanian tax code (CIF) is one: 2 to 10 digits whose last is
+ * the control digit of the others (key 753217532), as ANAF checks it.
+ */
+export function cifValid(code: string): boolean {
+  const digits = cifDigits(code);
+  if (!/^\d{2,10}$/.test(digits)) return false;
+  const body = digits.slice(0, -1).padStart(9, '0');
+  const sum = [...'753217532'].reduce((n, k, i) => n + Number(k) * Number(body[i]), 0);
+  return ((sum * 10) % 11) % 10 === Number(digits.at(-1));
+}
+
 /** How the file goes to ANAF: `upload` for a company in Romania, `uploadb2c` for a person, `extern` for a buyer abroad. */
 export interface Route {
   standard: 'UBL' | 'CN';
@@ -161,7 +173,7 @@ export function ciusRo(doc: InvoiceDoc, cif: string): string {
   const s = doc.seller;
   const b = doc.buyer;
   const sellerCif = cifDigits(cif);
-  if (!/^\d{2,10}$/.test(sellerCif)) problems.push(`the seller's CIF "${cif}" is not one: digits, with or without RO`);
+  if (!cifValid(cif)) problems.push(`the seller's CIF "${cif}" is not one: its digits, with or without RO, as ANAF knows it (its last digit checks the others)`);
   if ((s.country || 'RO').toUpperCase() !== 'RO') problems.push('e-Factura is for a seller in Romania: the seller\'s country is not Romania');
   const sellerVat = !notSubject ? s.vatId.replace(/\s+/g, '').toUpperCase() : '';
   const registration = cifDigits(s.registration) === sellerCif ? '' : s.registration.trim();
