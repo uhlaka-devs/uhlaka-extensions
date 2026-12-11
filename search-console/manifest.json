@@ -1,0 +1,112 @@
+{
+  "name": "search-console",
+  "displayName": "Google Search Console",
+  "description": "What people searched for when Google showed the site, and the pages they found: clicks, times shown and position, read from Google Search Console with a service account of yours that may read the site's property. A tab of Statistics. Nothing is sent to Google but the asking.",
+  "version": "1.0.0",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0",
+  "egress": [
+    "oauth2.googleapis.com",
+    "www.googleapis.com"
+  ],
+  "collections": [
+    {
+      "name": "settings",
+      "label": "Settings",
+      "fields": [
+        {
+          "key": "key",
+          "label": "The service account's key (the JSON file Google gives, pasted whole)",
+          "kind": "secret",
+          "required": true
+        },
+        {
+          "key": "property",
+          "label": "The property: the site's address, such as https://example.com/, or sc-domain:example.com",
+          "kind": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "reports",
+      "label": "Reports kept",
+      "fields": [
+        {
+          "key": "asked",
+          "label": "Asked",
+          "kind": "text",
+          "unique": true
+        },
+        {
+          "key": "at",
+          "label": "When",
+          "kind": "number"
+        },
+        {
+          "key": "body",
+          "label": "Report",
+          "kind": "longtext"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "name": "report",
+      "label": "Google Search Console",
+      "reads": [
+        "settings",
+        "reports"
+      ],
+      "writes": [
+        "reports"
+      ]
+    }
+  ],
+  "views": [
+    {
+      "spec": "uhlaka.view/1",
+      "id": "search-console.settings",
+      "title": "Google Search Console",
+      "place": "settings",
+      "type": "form",
+      "collection": "settings",
+      "singleton": true,
+      "fields": [
+        "key",
+        "property"
+      ]
+    },
+    {
+      "spec": "uhlaka.view/1",
+      "id": "search-console.report",
+      "title": "Google Search Console",
+      "place": "stats",
+      "type": "report",
+      "action": "report",
+      "ranges": [
+        "30",
+        "7",
+        "365"
+      ]
+    }
+  ],
+  "messages": {
+    "ro": {
+      "Settings": "Setări",
+      "The service account's key (the JSON file Google gives, pasted whole)": "Cheia contului de serviciu (fișierul JSON dat de Google, lipit întreg)",
+      "The property: the site's address, such as https://example.com/, or sc-domain:example.com": "Proprietatea: adresa site-ului, ca https://example.com/, sau sc-domain:example.com",
+      "Reports kept": "Rapoarte păstrate",
+      "Asked": "Cerut",
+      "When": "Când",
+      "Report": "Raport",
+      "Clicks": "Clicuri",
+      "Times shown": "Afișări",
+      "Average position": "Poziția medie",
+      "Clicks for each 100 times shown": "Clicuri la 100 de afișări",
+      "What people searched for: clicks, and # the average position": "Ce au căutat oamenii: clicuri și # poziția medie",
+      "The pages they found: clicks, and # the average position": "Paginile pe care le-au găsit: clicuri și # poziția medie"
+    }
+  }
+}
