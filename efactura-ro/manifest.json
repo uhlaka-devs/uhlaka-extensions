@@ -1,0 +1,156 @@
+{
+  "name": "efactura-ro",
+  "displayName": "e-Factura (Romania)",
+  "description": "Sends each invoice and credit note the site makes itself to ANAF's e-Factura (SPV), written under CIUS-RO, and says on the order where it is: sent with its upload index, accepted (with ANAF's signed ZIP kept on the order) or refused with ANAF's reasons. For a shop whose invoices Uhlaka makes (Settings → Shop → Invoices). Needs an application registered in ANAF's SPV with your qualified certificate: its client ID and secret, the company's CIF, and one sign-in with the certificate.",
+  "version": "1.0.0",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0-alpha.18",
+  "egress": [
+    "logincert.anaf.ro",
+    "api.anaf.ro"
+  ],
+  "uses": [
+    "orders"
+  ],
+  "collections": [
+    {
+      "name": "settings",
+      "label": "Settings",
+      "fields": [
+        { "key": "cif", "label": "The company's CIF (with or without RO)", "kind": "text", "required": true },
+        { "key": "client_id", "label": "Client ID of your application in SPV", "kind": "text", "required": true },
+        { "key": "client_secret", "label": "Client secret of your application in SPV", "kind": "secret", "required": true },
+        { "key": "test", "label": "ANAF's test environment (invoices that are not real)", "kind": "boolean", "initial": false }
+      ]
+    },
+    {
+      "name": "connection",
+      "label": "Sign-in to ANAF",
+      "fields": [
+        { "key": "state", "label": "Sign-in under way", "kind": "text" },
+        { "key": "asked", "label": "Started", "kind": "number" },
+        { "key": "access", "label": "Access token", "kind": "longtext" },
+        { "key": "refresh", "label": "Refresh token", "kind": "longtext" },
+        { "key": "expires", "label": "Ends", "kind": "number" },
+        { "key": "environment", "label": "Environment", "kind": "text" }
+      ]
+    },
+    {
+      "name": "sent",
+      "label": "Invoices",
+      "fields": [
+        { "key": "invoice", "label": "Invoice", "kind": "text", "unique": true },
+        { "key": "order", "label": "Order", "kind": "text" },
+        { "key": "number", "label": "Number", "kind": "text" },
+        { "key": "kind", "label": "Kind", "kind": "choice", "options": ["invoice", "credit"] },
+        { "key": "doc", "label": "The invoice as made", "kind": "longtext" },
+        { "key": "state", "label": "State", "kind": "choice", "options": ["waiting", "sent", "accepted", "refused", "failed"] },
+        { "key": "index", "label": "Upload index", "kind": "text" },
+        { "key": "said", "label": "What ANAF said", "kind": "longtext" }
+      ]
+    }
+  ],
+  "actions": [
+    { "name": "send", "label": "Send to e-Factura", "reads": ["sent"], "writes": ["sent"], "uses": ["orders"] },
+    { "name": "upload", "label": "Upload to e-Factura", "reads": ["settings", "connection", "sent"], "writes": ["connection", "sent"], "uses": ["orders"], "timeoutSeconds": 120 },
+    { "name": "check", "label": "Ask ANAF how the upload went", "reads": ["settings", "connection", "sent"], "writes": ["connection", "sent"], "uses": ["orders"], "files": true, "timeoutSeconds": 120 },
+    { "name": "again", "label": "Send again", "reads": ["sent"], "writes": ["sent"], "uses": ["orders"] },
+    { "name": "connect", "label": "Sign in to ANAF", "reads": ["settings", "connection"], "writes": ["connection"] },
+    { "name": "status", "label": "Is the site signed in?", "reads": ["settings", "connection"], "writes": ["connection"] },
+    { "name": "anaf", "label": "Back from ANAF", "reads": ["settings", "connection", "sent"], "writes": ["connection"] },
+    { "name": "renew", "label": "Renew the sign-in", "reads": ["settings", "connection"], "writes": ["connection"] }
+  ],
+  "routes": [
+    { "path": "anaf", "action": "anaf", "methods": ["GET"] }
+  ],
+  "jobs": [
+    { "action": "renew", "everyMinutes": 1440 },
+    { "action": "upload", "once": true },
+    { "action": "check", "once": true }
+  ],
+  "events": [
+    { "on": "invoice.made", "action": "send" },
+    { "on": "invoice.cancelled", "action": "send" }
+  ],
+  "views": [
+    {
+      "spec": "uhlaka.view/1",
+      "id": "efactura-ro.settings",
+      "title": "e-Factura (Romania)",
+      "place": "settings.invoices",
+      "type": "form",
+      "collection": "settings",
+      "singleton": true,
+      "fields": ["cif", "client_id", "client_secret", "test"],
+      "actions": [
+        { "label": "Sign in to ANAF", "action": "connect" },
+        { "label": "Is the site signed in?", "action": "status", "tone": "muted" }
+      ]
+    },
+    {
+      "spec": "uhlaka.view/1",
+      "id": "efactura-ro.sent",
+      "title": "e-Factura",
+      "place": "shop",
+      "type": "list",
+      "collection": "sent",
+      "fields": [
+        "number",
+        { "field": "state", "display": "badge", "tones": { "waiting": "neutral", "sent": "neutral", "accepted": "success", "refused": "danger", "failed": "warning" } },
+        "index",
+        "said"
+      ],
+      "sort": "-number",
+      "create": false,
+      "edit": false,
+      "delete": false,
+      "rowActions": [
+        { "label": "Send again", "action": "again", "input": { "id": { "$record": "id" } }, "when": [{ "field": "state", "op": "eq", "value": "failed" }] }
+      ],
+      "actions": [
+        { "label": "Is the site signed in?", "action": "status", "tone": "muted" }
+      ]
+    }
+  ],
+  "messages": {
+    "ro": {
+      "Settings": "Setări",
+      "The company's CIF (with or without RO)": "CIF-ul firmei (cu sau fără RO)",
+      "Client ID of your application in SPV": "Client ID al aplicației tale din SPV",
+      "Client secret of your application in SPV": "Client secret al aplicației tale din SPV",
+      "ANAF's test environment (invoices that are not real)": "Mediul de test ANAF (facturi care nu sunt reale)",
+      "Sign-in to ANAF": "Autentificarea la ANAF",
+      "Sign-in under way": "Autentificare în curs",
+      "Started": "Începută",
+      "Access token": "Token de acces",
+      "Refresh token": "Token de reînnoire",
+      "Ends": "Expiră",
+      "Environment": "Mediul",
+      "Invoices": "Facturi",
+      "Invoice": "Factura",
+      "Order": "Comanda",
+      "Number": "Numărul",
+      "Kind": "Felul",
+      "invoice": "factură",
+      "credit": "notă de credit",
+      "The invoice as made": "Factura, așa cum a fost făcută",
+      "State": "Starea",
+      "waiting": "așteaptă",
+      "sent": "trimisă",
+      "accepted": "acceptată",
+      "refused": "respinsă",
+      "failed": "netrimisă",
+      "Upload index": "Indexul încărcării",
+      "What ANAF said": "Ce a răspuns ANAF",
+      "Send to e-Factura": "Trimite în e-Factura",
+      "Upload to e-Factura": "Încarcă în e-Factura",
+      "Ask ANAF how the upload went": "Întreabă ANAF cum a mers încărcarea",
+      "Send again": "Trimite din nou",
+      "Sign in to ANAF": "Autentifică-te la ANAF",
+      "Is the site signed in?": "Este site-ul autentificat?",
+      "Back from ANAF": "Înapoi de la ANAF",
+      "Renew the sign-in": "Reînnoiește autentificarea",
+      "e-Factura (Romania)": "e-Factura (România)"
+    }
+  }
+}

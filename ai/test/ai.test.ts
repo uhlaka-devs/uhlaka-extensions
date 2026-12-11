@@ -100,10 +100,11 @@ function fakeHost(rows: Record<string, unknown>[], answer: (url: string, body: R
       const a = answer(url, body);
       return { status: a.status ?? 200, headers: { 'content-type': 'application/json' }, body: typeof a.body === 'string' ? a.body : JSON.stringify(a.body) };
     },
-    site: async () => ({ name: 'Oak & Co', language: 'en', languages: ['ro'] }),
+    site: async () => ({ name: 'Oak & Co', language: 'en', languages: ['ro'], url: 'https://oak.example' }),
     picture: async (src) => (src.startsWith('/media/') ? { type: 'image/webp', data: btoa(`bytes of ${src}`) } : null),
     published: async () => [],
     entries: async () => [],
+    invoices: { sent: async () => { throw new Error('not lent in this test'); } },
   };
   return { host, sent, usage };
 }
