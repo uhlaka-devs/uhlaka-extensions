@@ -17,7 +17,7 @@ import type { Mail } from '../uhlaka/src/site/mail.ts';
 import { startRuntime } from '../uhlaka/src/site/runtime.ts';
 import { startEditor } from '../uhlaka/src/site/server.ts';
 import { Store } from '../uhlaka/src/site/store.ts';
-import plain from '../uhlaka/themes/plain.json';
+import plain from '../uhlaka/styles/plain.json';
 import { packExtension } from '../uhlaka/tools/pack-extension.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-subscriptions-'));
@@ -55,8 +55,8 @@ describe('the manifest', () => {
 describe('a site with plans', () => {
   test('a member buys a plan, is given its level, stops it from renewing; a renewal by transfer waits and is sent to them', async () => {
     const store = await Store.open(join(dir, 'site.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Club', url: 'https://example.com', language: 'en', languages: [] });
     await store.setVisitorSettings({ on: true, signup: 'open', levels: [{ id: 'gold', name: 'Gold members' }] });
     await store.savePage({ slug: '', title: 'Home', blocks: [] });
