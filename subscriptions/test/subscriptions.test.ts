@@ -167,3 +167,66 @@ describe('what the member and the owner see', () => {
     expect(rows.periods).toEqual([]);
   });
 });
+
+describe('weeks, days free and changing plan (ADR 0149 d4)', () => {
+  const MORE: TraitEntry[] = [
+    { type: 'plans', slug: 'gold', address: '/plans/gold/', title: 'Gold', fields: { months: 1, level: 'Gold members' }, price: 3000, currency: 'RON' },
+    { type: 'plans', slug: 'weekly', address: '/plans/weekly/', title: 'Weekly', fields: { months: 1, unit: 'Weeks', level: 'gold' }, price: 1000, currency: 'RON' },
+    { type: 'plans', slug: 'basic', address: '/plans/basic/', title: 'Basic', fields: { months: 1, level: 'gold' }, price: 1000, currency: 'RON' },
+  ];
+
+  test('a plan by the week renews seven days on; days free make the first period theirs', async () => {
+    const weekly = { id: 'o1', number: 1, state: 'paid', email: 'ana@example.com', lines: [{ product: 'plans/weekly', quantity: 1, renews: 2, renewsIn: 'weeks' }] };
+    const { host, rows } = fresh({ entries: { plan: MORE }, orders: [weekly] });
+    await actions.paid({ id: 'o1' }, host);
+    const sub = rows.subscriptions![0]!;
+    expect(sub).toMatchObject({ months: 2, unit: 'weeks' });
+    expect(Date.parse(`${sub.until}Z`) - Date.parse(`${sub.started}Z`)).toBe(14 * DAY);
+
+    const free = { id: 'o2', number: 2, state: 'paid', email: 'ana@example.com', lines: [{ product: 'plans/gold', quantity: 1, renews: 1, trial: 10, price: 0 }] };
+    const other = fresh({ entries: { plan: MORE }, orders: [free] });
+    await actions.paid({ id: 'o2' }, other.host);
+    const trial = other.rows.subscriptions![0]!;
+    expect(Date.parse(`${trial.until}Z`) - Date.parse(`${trial.started}Z`)).toBe(10 * DAY);
+    expect(trial).toMatchObject({ months: 1, unit: 'months', state: 'active' });
+  });
+
+  test('to a cheaper plan: when the period paid ends, renewed into it', async () => {
+    const { host, rows, orders, moved } = fresh({ entries: { plan: MORE }, renewPaid: true });
+    await actions.paid({ id: 'o1' }, host);
+    const out = (await actions.change({ visitor: { id: 'v1' }, page: '/plans/basic/' }, host)) as { page: { title: string } };
+    expect(out.page.title).toBe('Your plan changes when this one ends');
+    expect(rows.subscriptions![0]).toMatchObject({ plan: 'gold', next: 'plans/basic' });
+    expect(((await actions.mine({ visitor: 'v1', language: 'en' }, host)) as { rows: { state: string }[] }).rows[0]!.state).toMatch(/^Changes to Basic on /);
+    const until = Date.parse(`${rows.subscriptions![0]!.until}Z`);
+    await actions.renew({ now: until + 60_000 }, host);
+    expect(moved).toEqual(['again o1 plans/gold plans/basic']);
+    await actions.paid({ id: orders[1]!.id }, host);
+    expect(rows.subscriptions).toHaveLength(1);
+    expect(rows.subscriptions![0]).toMatchObject({ key: 'v1:basic', plan: 'basic', product: 'plans/basic', state: 'active', next: '' });
+    expect(rows.periods!.map((p) => p.subscription)).toEqual(['v1:basic', 'v1:basic']);
+  });
+
+  test('to a dearer plan: at once, what is left counted; the one it replaces ends without a message', async () => {
+    const basic = { id: 'o1', number: 1, state: 'paid', email: 'ana@example.com', lines: [{ product: 'plans/basic', quantity: 1, renews: 1, price: 1000 }] };
+    const { host, rows, orders, moved, mail } = fresh({ entries: { plan: MORE }, orders: [basic], renewPaid: true });
+    await actions.paid({ id: 'o1' }, host);
+    expect(((await actions.change({ visitor: { id: 'v1' }, page: '/plans/basic/' }, host)) as { page: { title: string } }).page.title).toBe('This is your plan');
+    const out = (await actions.change({ visitor: { id: 'v1' }, page: '/plans/gold/' }, host)) as { page: { title: string } };
+    expect(out.page.title).toBe('Your plan is changed');
+    expect(moved[0]).toMatch(/^change o1 plans\/basic plans\/gold \d{4}-\d\d-\d\dT\d\d:\d\d:00Z \d{4}-\d\d-\d\dT\d\d:\d\d:00Z$/);
+    // The program tells it the order is paid.
+    await actions.paid({ id: orders[1]!.id }, host);
+    expect(rows.subscriptions!.map((r) => [r.plan, r.state])).toEqual([
+      ['basic', 'ended'],
+      ['gold', 'active'],
+    ]);
+    expect(mail.map((m) => m.message)).toEqual(['started', 'started']);
+  });
+
+  test('no subscription to change from, or no one signed in', async () => {
+    const { host } = fresh({ entries: { plan: MORE } });
+    expect(((await actions.change({ visitor: null, page: '/plans/gold/' }, host)) as { page: { title: string } }).page.title).toBe('Sign in first');
+    expect(((await actions.change({ visitor: { id: 'v1' }, page: '/plans/gold/' }, host)) as { page: { title: string } }).page.title).toBe('Nothing to change');
+  });
+});

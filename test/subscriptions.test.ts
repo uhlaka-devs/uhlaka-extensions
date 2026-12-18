@@ -38,17 +38,18 @@ describe('the manifest', () => {
     const { pkg, problems } = parseExtension({ format: EXTENSION_FORMAT, manifest, code: 'export const actions = {};' });
     expect(problems).toEqual([]);
     const m = pkg!.manifest;
-    expect(m.types.map((t) => [t.trait, t.sells, t.fields.map((f) => [f.key, f.renews ?? false]), t.parts.map((p) => p.id), t.page])).toEqual([
-      ['plan', true, [['months', true], ['level', false]], ['status'], ['header', 'trait:status', 'body', 'buy', 'block:stop']],
+    expect(m.types.map((t) => [t.trait, t.sells, t.fields.map((f) => [f.key, f.renews ?? f.renewsIn ?? f.trial ?? false]), t.parts.map((p) => p.id), t.page])).toEqual([
+      ['plan', true, [['months', true], ['unit', true], ['trial', true], ['level', false]], ['status'], ['header', 'trait:status', 'body', 'buy', 'block:change', 'block:stop']],
     ]);
     expect(m.answers.map((a) => a.question)).toEqual(['account.section', 'account.data']);
     expect(m.events.map((e) => e.on)).toEqual(['order.paid', 'order.refunded', 'account.made', 'account.removed']);
     expect(m.views.map((v) => [v.id, v.place])).toEqual([
       ['subscriptions.settings', 'settings'],
+      ['subscriptions.all', 'shop'],
       ['subscriptions.report', 'stats'],
       ['subscriptions.order', 'orders'],
     ]);
-    expect(extensionAsks(m)).toMatchObject({ types: ['Plans'], routes: ['/_/x/subscriptions/stop'] });
+    expect(extensionAsks(m)).toMatchObject({ types: ['Plans'], routes: ['/_/x/subscriptions/stop', '/_/x/subscriptions/change'] });
   });
 });
 
@@ -85,9 +86,13 @@ describe('a site with plans', () => {
     expect([plans.path, plans.sells, plans.schema]).toEqual(['memberships', true, 'product']);
     expect(plans.fields.map((f) => [f.key, f.kind, f.renews ?? false])).toEqual([
       ['months', 'number', true],
+      ['unit', 'choice', false],
+      ['trial', 'number', false],
       ['level', 'text', false],
     ]);
-    const stopId = (await store.publishedTemplate(plans.id))!.find((b) => b.type === 'extension')!.id;
+    // What the shop reads of a plan (ADR 0149 d4): by the week, with days free.
+    expect(plans.fields.filter((f) => f.renewsIn || f.trial).map((f) => f.key)).toEqual(['unit', 'trial']);
+    const stopId = (await store.publishedTemplate(plans.id))!.find((b) => b.type === 'extension' && (b.content as { block?: string }).block === 'subscriptions/stop')!.id;
     await store.saveEntry(plans.id, { slug: 'gold', title: 'Gold', blocks: [], product: { price: '30', vat: 21 }, fields: { months: 1, level: 'Gold members' } });
     await store.publishEntry(plans.id, 'gold');
 
