@@ -1,16 +1,11 @@
 {
   "name": "bookings",
   "displayName": "Bookings",
-  "description": "Appointments, free or paid (ADR 0114). Each service has its minutes, its places at once and its weekly hours; visitors book a free time on its page, paid ones through the shop. The calendar is in the Shop, the bookings in My account, and every booking is told by e-mail.",
-  "version": "1.0.0",
+  "description": "Appointments and stays, free or paid (ADR 0114, ADR 0147). A service has its minutes, places and weekly hours, or is booked by the night; it may name people or rooms, each its own calendar. Visitors book on its page, paid ones through the shop, with a coupon if the service takes them. The calendar is in the Shop, with a feed for the owner's calendar app; bookings are in My account, and every booking is told by e-mail.",
+  "version": "1.1.0",
   "publisher": "uhlaka",
-  "uhlakaMinVersion": "0.1.0-alpha.16",
-  "uses": [
-    "published",
-    "members",
-    "mail",
-    "orders"
-  ],
+  "uhlakaMinVersion": "0.1.0-alpha.18",
+  "uses": ["published", "members", "mail", "orders"],
   "collections": [
     {
       "name": "bookings",
@@ -21,8 +16,11 @@
         { "key": "start", "label": "Starts", "kind": "datetime" },
         { "key": "end", "label": "Ends", "kind": "datetime" },
         { "key": "at", "label": "Starts (UTC)", "kind": "number" },
+        { "key": "ends_at", "label": "Ends (UTC)", "kind": "number" },
         { "key": "service", "label": "Service", "kind": "text" },
         { "key": "title", "label": "Service's name", "kind": "text" },
+        { "key": "who", "label": "Person or room", "kind": "text" },
+        { "key": "nights", "label": "Nights", "kind": "number" },
         { "key": "name", "label": "Name", "kind": "text" },
         { "key": "email", "label": "E-mail", "kind": "text" },
         { "key": "phone", "label": "Phone", "kind": "text" },
@@ -37,6 +35,17 @@
       ]
     },
     {
+      "name": "nights",
+      "label": "Nights taken",
+      "fields": [
+        { "key": "key", "label": "Place", "kind": "text", "unique": true },
+        { "key": "booking", "label": "Booking", "kind": "text" },
+        { "key": "service", "label": "Service", "kind": "text" },
+        { "key": "who", "label": "Person or room", "kind": "text" },
+        { "key": "night", "label": "Night", "kind": "date" }
+      ]
+    },
+    {
       "name": "settings",
       "label": "Settings",
       "fields": [
@@ -45,18 +54,21 @@
         { "key": "hold_minutes", "label": "Minutes a paid booking waits for its payment", "kind": "number", "initial": 30 },
         { "key": "cancel", "label": "Visitors may cancel a free booking themselves", "kind": "boolean", "initial": true },
         { "key": "cancel_hours", "label": "Up to how many hours before", "kind": "number", "initial": 24 },
+        { "key": "cancel_paid", "label": "Visitors may cancel a paid booking themselves, within those hours, and get the money back (when the way they paid gives it back by itself)", "kind": "boolean", "initial": false },
         { "key": "remind", "label": "Send a reminder", "kind": "boolean", "initial": true },
-        { "key": "remind_hours", "label": "How many hours before", "kind": "number", "initial": 24 }
+        { "key": "remind_hours", "label": "How many hours before", "kind": "number", "initial": 24 },
+        { "key": "feed", "label": "Address of the calendar feed, for your calendar app (clear it to make a new one; the old one stops working)", "kind": "text" }
       ]
     }
   ],
   "actions": [
-    { "name": "book", "label": "Book a time", "uses": ["published", "members", "mail", "orders"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
-    { "name": "cancel", "label": "Cancel a booking", "uses": ["published", "mail"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
-    { "name": "paid", "label": "Confirm a booking paid for", "uses": ["published", "mail", "orders"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
-    { "name": "refunded", "label": "Cancel a booking refunded", "uses": ["mail", "orders"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
-    { "name": "tick", "label": "Release bookings not paid, and send reminders", "uses": ["mail"], "reads": ["bookings", "settings"], "writes": ["bookings"] },
-    { "name": "forget", "label": "Forget a visitor who left", "uses": ["mail"], "reads": ["bookings"], "writes": ["bookings"] },
+    { "name": "book", "label": "Book a time", "uses": ["published", "members", "mail", "orders"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "cancel", "label": "Cancel a booking", "uses": ["published", "mail", "orders"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "paid", "label": "Confirm a booking paid for", "uses": ["published", "mail", "orders"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "refunded", "label": "Cancel a booking refunded", "uses": ["mail", "orders"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "tick", "label": "Release bookings not paid, and send reminders", "uses": ["mail"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights", "settings"] },
+    { "name": "forget", "label": "Forget a visitor who left", "uses": ["mail"], "reads": ["bookings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "calendar", "label": "The calendar feed", "reads": ["bookings", "settings"] },
     { "name": "mine", "label": "My bookings", "uses": ["published", "members"], "reads": ["bookings", "settings"] },
     { "name": "booked", "label": "Booked", "reads": ["bookings"] },
     { "name": "data", "label": "What it keeps of a visitor", "uses": ["members"], "reads": ["bookings"] },
@@ -72,12 +84,17 @@
       "singular": "Service",
       "sells": true,
       "fields": [
+        { "key": "by", "label": "Booked by", "kind": "choice", "options": ["time", "night"] },
         { "key": "minutes", "label": "Minutes it lasts", "kind": "number" },
-        { "key": "places", "label": "Places at once", "kind": "number" },
+        { "key": "places", "label": "Places at once (for each person or room)", "kind": "number" },
         { "key": "hours", "label": "Weekly hours (such as Mon-Fri 09:00-17:00; Sat 10:00-13:00)", "kind": "text" },
         { "key": "every", "label": "Starts every … minutes (the minutes it lasts when empty)", "kind": "number" },
-        { "key": "ahead", "label": "Days ahead that may be booked", "kind": "number" },
-        { "key": "notice", "label": "Hours of notice, at least", "kind": "number" }
+        { "key": "ahead", "label": "Days ahead that may be booked (30; by the night, 365)", "kind": "number" },
+        { "key": "notice", "label": "Hours of notice, at least (2; by the night, 0)", "kind": "number" },
+        { "key": "who", "label": "People or rooms, one a line: each has its own calendar (empty: one calendar)", "kind": "longtext" },
+        { "key": "arrive", "label": "By the night: arrives from (such as 14:00)", "kind": "text" },
+        { "key": "leave", "label": "By the night: leaves by (such as 11:00)", "kind": "text" },
+        { "key": "coupons", "label": "Visitors may type a coupon when they book", "kind": "yesno" }
       ],
       "columns": [
         { "id": "booked", "label": "Booked", "action": "booked" }
@@ -91,7 +108,8 @@
   ],
   "routes": [
     { "path": "book", "action": "book", "methods": ["POST"] },
-    { "path": "cancel", "action": "cancel", "methods": ["GET", "POST"] }
+    { "path": "cancel", "action": "cancel", "methods": ["GET", "POST"] },
+    { "path": "calendar", "action": "calendar", "methods": ["GET"] }
   ],
   "blocks": [
     {
@@ -102,10 +120,13 @@
       "submit": "Book",
       "fields": [
         { "key": "date", "label": "Day", "kind": "date", "required": true },
-        { "key": "time", "label": "Time (leave it empty to see the free times)", "kind": "time" },
+        { "key": "time", "label": "Time (leave it empty to see the free times)", "kind": "time", "when": { "field": "by", "is": ["", "time"] } },
+        { "key": "until", "label": "Day you leave", "kind": "date", "required": true, "when": { "field": "by", "is": "night" } },
+        { "key": "who", "label": "Person or room (leave it empty for whoever is free)", "kind": "select", "from": "who" },
         { "key": "name", "label": "Name", "kind": "text", "required": true },
         { "key": "email", "label": "E-mail", "kind": "email", "required": true },
-        { "key": "phone", "label": "Phone", "kind": "phone", "required": true }
+        { "key": "phone", "label": "Phone", "kind": "phone", "required": true },
+        { "key": "coupon", "label": "Coupon code", "kind": "text", "when": { "field": "coupons", "is": "true" } }
       ]
     },
     { "name": "mine", "label": "Bookings of this visitor", "group": "lists", "shows": "visitor", "action": "mine" }
@@ -121,10 +142,24 @@
     { "name": "reminder", "subject": "Your booking on {site} is soon", "text": "Hello {name},\n\nThis is a reminder of your booking on {site}. Its day and time are on its page:\n\n{link}\n\nSee you then." }
   ],
   "views": [
-    { "spec": "uhlaka.view/1", "id": "bookings.calendar", "title": "Bookings", "place": "shop", "type": "calendar", "collection": "bookings", "date": "start", "name": "label", "create": false },
+    { "spec": "uhlaka.view/1", "id": "bookings.calendar", "title": "Bookings", "place": "shop", "type": "calendar", "collection": "bookings", "date": "start", "name": "label", "create": false, "until": "end", "by": "who" },
     { "spec": "uhlaka.view/1", "id": "bookings.settings", "title": "Bookings", "place": "settings", "type": "form", "collection": "settings", "singleton": true },
     { "spec": "uhlaka.view/1", "id": "bookings.report", "title": "Bookings", "place": "stats", "type": "report", "action": "report" },
-    { "spec": "uhlaka.view/1", "id": "bookings.order", "title": "Booking", "place": "orders", "type": "list", "collection": "bookings", "fields": ["title", "start", "state", "note"], "filter": [{ "field": "order", "op": "eq", "value": { "$order": true } }], "create": false, "edit": false, "delete": false }
+    {
+      "spec": "uhlaka.view/1",
+      "id": "bookings.order",
+      "title": "Booking",
+      "place": "orders",
+      "type": "list",
+      "collection": "bookings",
+      "fields": ["title", "who", "start", "end", "state", "note"],
+      "filter": [
+        { "field": "order", "op": "eq", "value": { "$order": true } }
+      ],
+      "create": false,
+      "edit": false,
+      "delete": false
+    }
   ],
   "messages": {
     "ro": {
@@ -188,7 +223,28 @@
       "Booked in this time": "Făcute în acest interval",
       "Cancelled in this time": "Anulate în acest interval",
       "Coming by service": "Urmează, pe servicii",
-      "Booked by service": "Făcute, pe servicii"
+      "Booked by service": "Făcute, pe servicii",
+      "Ends (UTC)": "Se termină (UTC)",
+      "Person or room": "Persoană sau cameră",
+      "Nights": "Nopți",
+      "Nights taken": "Nopți ocupate",
+      "Night": "Noapte",
+      "Visitors may cancel a paid booking themselves, within those hours, and get the money back (when the way they paid gives it back by itself)": "Vizitatorii își pot anula singuri o programare plătită, în aceleași ore, și primesc banii înapoi (când felul în care au plătit îi întoarce de la sine)",
+      "Address of the calendar feed, for your calendar app (clear it to make a new one; the old one stops working)": "Adresa calendarului, pentru aplicația ta de calendar (golește-o ca să faci una nouă; cea veche nu mai merge)",
+      "The calendar feed": "Calendarul pentru aplicații",
+      "Booked by": "Se rezervă",
+      "time": "pe oră",
+      "night": "pe noapte",
+      "People or rooms, one a line: each has its own calendar (empty: one calendar)": "Persoane sau camere, câte una pe rând: fiecare are calendarul ei (gol: un singur calendar)",
+      "By the night: arrives from (such as 14:00)": "Pe noapte: sosire de la (de exemplu 14:00)",
+      "By the night: leaves by (such as 11:00)": "Pe noapte: plecare până la (de exemplu 11:00)",
+      "Visitors may type a coupon when they book": "Vizitatorii pot scrie un cupon când rezervă",
+      "Places at once (for each person or room)": "Locuri în același timp (pentru fiecare persoană sau cameră)",
+      "Days ahead that may be booked (30; by the night, 365)": "Cu câte zile înainte se poate rezerva (30; pe noapte, 365)",
+      "Hours of notice, at least (2; by the night, 0)": "Cu cel puțin câte ore înainte (2; pe noapte, 0)",
+      "Day you leave": "Ziua plecării",
+      "Person or room (leave it empty for whoever is free)": "Persoană sau cameră (las-o goală pentru oricine e liber)",
+      "Coupon code": "Codul cuponului"
     }
   }
 }
