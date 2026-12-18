@@ -1,7 +1,7 @@
 {
   "name": "bookings",
   "displayName": "Bookings",
-  "description": "Appointments and stays, free or paid (ADR 0114, ADR 0147). A service has its minutes, places and weekly hours, or is booked by the night; it may name people or rooms, each its own calendar. Visitors book on its page, paid ones through the shop, with a coupon if the service takes them. The calendar is in the Shop, with a feed for the owner's calendar app; bookings are in My account, and every booking is told by e-mail.",
+  "description": "Appointments and stays, free or paid (ADR 0114, ADR 0148). A service has its minutes, places and weekly hours, or is booked by the night; it may name people or rooms, each its own calendar. Visitors book on its page, paid ones through the shop, with a coupon if the service takes them. The calendar is in the Shop, with a feed for the owner's calendar app; bookings are in My account, and every booking is told by e-mail.",
   "version": "1.1.0",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",

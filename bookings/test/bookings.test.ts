@@ -201,7 +201,7 @@ describe('the clock and the visitor', () => {
   });
 });
 
-// Since 1.1.0 (ADR 0147).
+// Since 1.1.0 (ADR 0148).
 
 const SALON: TraitEntry = { type: 'services', slug: 'cut', address: '/services/cut/', title: 'Cut', fields: { minutes: 60, hours: 'Mon-Fri 09:00-12:00', who: 'Ana\nMaria', notice: 0 }, price: null, currency: 'RON' };
 const ROOM: TraitEntry = { type: 'services', slug: 'double', address: '/services/double/', title: 'Double room', fields: { by: 'night', who: 'Room 1\nRoom 2', coupons: true }, price: 30000, currency: 'RON' };

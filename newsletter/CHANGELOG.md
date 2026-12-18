@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-Lists, a time and HTML (ADR 0147): the owner may name lists in Settings →
+Lists, a time and HTML (ADR 0148): the owner may name lists in Settings →
 Newsletter, one a line; confirming chooses every list or one, and the page
 each message links to joins or leaves each list, the last one left leaving
 the newsletter; an issue may go to one list only. "Send at" holds an issue,

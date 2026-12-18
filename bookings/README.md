@@ -1,6 +1,6 @@
 # Bookings
 
-Appointments and stays, free or paid (ADR 0114, ADR 0147).
+Appointments and stays, free or paid (ADR 0114, ADR 0148).
 
 1. Turn on the shop (Settings → Shop) if any service is paid. A service with
    no price is free and needs no shop.

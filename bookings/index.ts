@@ -24,7 +24,7 @@
  * time zone of the settings (the calendar draws them so), and `at`, the
  * moment in UTC, for the clock.
  *
- * Since 1.1.0 (ADR 0147):
+ * Since 1.1.0 (ADR 0148):
  *
  * - A service may be **booked by the night** (a room): the block asks for the
  *   day of arriving and of leaving, each night is a row of `nights` whose key
@@ -32,7 +32,7 @@
  *   counts the nights (`host.orders.make({ quantity })`).
  * - A service may name **people or rooms**, one a line: each is its own
  *   calendar, the visitor may choose one (the block's choice drawn from the
- *   service, ADR 0147 d4), and otherwise the first free one is taken. The
+ *   service, ADR 0148 d4), and otherwise the first free one is taken. The
  *   calendar in the Shop shows one person's bookings, or everyone's.
  * - A **coupon** typed in the block (where the service takes them) is given to
  *   the order, which checks it.
@@ -282,11 +282,11 @@ interface Settings {
   hold: number;
   cancel: boolean;
   cancelHours: number;
-  /** A visitor may cancel a paid booking, given back by the way that paid (ADR 0147 d3). */
+  /** A visitor may cancel a paid booking, given back by the way that paid (ADR 0148 d3). */
   cancelPaid: boolean;
   remind: boolean;
   remindHours: number;
-  /** The calendar feed's address, with its secret (ADR 0147); '' until the clock makes one. */
+  /** The calendar feed's address, with its secret (ADR 0148); '' until the clock makes one. */
   feed: string;
 }
 
@@ -321,7 +321,7 @@ export interface Service {
   week: Week;
   /** Paid through the shop. */
   paid: boolean;
-  /** Booked by the time (appointments) or by the night (a room, ADR 0147). */
+  /** Booked by the time (appointments) or by the night (a room, ADR 0148). */
   by: 'time' | 'night';
   /** People or rooms, each its own calendar; none, one calendar. */
   people: string[];
@@ -419,7 +419,7 @@ export async function freeTimes(host: Host, service: Service, settings: Settings
  */
 async function takeSeat(host: Host, service: Service, start: string, row: Row, who = ''): Promise<Row | null> {
   for (let n = 1; n <= service.places; n++) {
-    // A person's or a room's own seats (ADR 0147); a service with none keeps the keys of 1.0.0.
+    // A person's or a room's own seats (ADR 0148); a service with none keeps the keys of 1.0.0.
     const key = who ? `${service.entry.slug}:${who}:${start}:${n}` : `${service.entry.slug}:${start}:${n}`;
     try {
       return await host.collections.insert('bookings', { ...row, key });
@@ -447,7 +447,7 @@ async function release(host: Host, row: Row): Promise<void> {
   if (Number(row.nights) > 0) await giveNightsBack(host, String(row.id));
 }
 
-// Stays by the night (ADR 0147).
+// Stays by the night (ADR 0148).
 
 /** The nights of a stay: each day from the one it arrives to the one before it leaves. */
 const nightsOf = (from: string, until: string): string[] => {
@@ -559,7 +559,7 @@ interface ToOrder {
 /**
  * A paid booking held: an order of the service, with its time under its name
  * and the nights it counts, waiting for the buyer to pay (ADR 0114 d2, ADR
- * 0147 d1). A coupon the order refuses gives the place back at once, and the
+ * 0148 d1). A coupon the order refuses gives the place back at once, and the
  * visitor is told why.
  */
 async function toOrder(host: Host, service: Service, taken: Row, o: ToOrder): Promise<unknown> {
@@ -596,7 +596,7 @@ async function toOrder(host: Host, service: Service, taken: Row, o: ToOrder): Pr
 }
 
 /**
- * A stay by the night (ADR 0147): the day of arriving and of leaving, every
+ * A stay by the night (ADR 0148): the day of arriving and of leaving, every
  * night taken in one of the rooms asked for, or none. Not free, the visitor
  * is offered the next days a stay of as many nights starts on, as buttons.
  */
@@ -721,7 +721,7 @@ async function retake(host: Host, row: Row, entry: Entry | undefined): Promise<R
   return seat;
 }
 
-// The owner's calendar feed (ADR 0147).
+// The owner's calendar feed (ADR 0148).
 
 /** The secret of the feed's address. */
 const feedKeyOf = (feed: string): string => /[?&]k=([A-Za-z0-9_-]{16,})/.exec(feed)?.[1] ?? '';
@@ -805,7 +805,7 @@ export const actions = {
     const name = String(f.name ?? '').trim();
     const email = String(f.email ?? '').trim().toLowerCase();
     const phone = String(f.phone ?? '').trim();
-    // The person or room asked for (ADR 0147): one of the service's, else whoever is free.
+    // The person or room asked for (ADR 0148): one of the service's, else whoever is free.
     const asked = typeof f.who === 'string' && service.people.includes(f.who.trim()) ? f.who.trim() : '';
     const coupon = service.paid && service.coupons && typeof f.coupon === 'string' ? f.coupon.trim().slice(0, 40) : '';
     let day = typeof f.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.date) ? f.date : wallOf(now, settings.zone).slice(0, 10);
@@ -889,7 +889,7 @@ export const actions = {
    * The booking's page (GET): when it is, and a button that cancels it while
    * it may be (POST). Found by its id and its secret, never by either alone.
    * A paid one is cancelled by the visitor only when the owner allows it and
-   * the way that paid gives the money back by itself (ADR 0147 d3).
+   * the way that paid gives the money back by itself (ADR 0148 d3).
    */
   async cancel(input: Posted & { now?: number }, host: Host) {
     const posted = input.method === 'POST' ? new URLSearchParams(input.body ?? '') : null;
@@ -976,7 +976,7 @@ export const actions = {
   /**
    * Every five minutes: a booking held longer than its payment may wait is
    * released; a reminder before one that is soon; and the calendar feed's
-   * address written in the settings when it has none (ADR 0147).
+   * address written in the settings when it has none (ADR 0148).
    */
   async tick(input: { now?: unknown; at?: unknown }, host: Host) {
     const now = typeof input.now === 'number' ? input.now : typeof input.at === 'string' && !Number.isNaN(Date.parse(input.at)) ? Date.parse(input.at) : Date.now();

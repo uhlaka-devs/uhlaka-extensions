@@ -18,7 +18,7 @@
  *   Leaving keeps only the address and the day, so the owner sees who left;
  *   the address is no longer one the extension may write to.
  *
- * Since 1.1.0 (ADR 0147):
+ * Since 1.1.0 (ADR 0148):
  *
  * - Each issue also goes **in HTML**, drawn by the program in the site's look
  *   (`html: true`), beside its text; mail programs that show only text show
@@ -275,7 +275,7 @@ export const actions = {
       return manage(host, input, row, lists, [text(say(words.confirmedText, { email }))], words.confirmedTitle);
     }
     if (input.method === 'POST') {
-      // Every list, or the one chosen (ADR 0147).
+      // Every list, or the one chosen (ADR 0148).
       const only = new URLSearchParams(input.body ?? '').get('only') ?? '';
       const kept = await host.collections.update('subscribers', String(row.id), { state: 'confirmed', confirmed: stamp(nowOf(input)), lists: lists.includes(only) ? only : '' });
       return manage(host, input, { ...row, ...kept }, lists, [text(say(words.confirmedText, { email }))], words.confirmedTitle);
@@ -297,7 +297,7 @@ export const actions = {
     const email = String(row.email);
     if (row.state === 'left') return { page: { title: words.leftTitle, blocks: [text(say(words.leftText, { email })), button(words.backButton, '/')] } };
     const { lists } = await settingsOf(host);
-    // One list joined or left (ADR 0147); a post without `do`, as a mail program's one click is, leaves everything.
+    // One list joined or left (ADR 0148); a post without `do`, as a mail program's one click is, leaves everything.
     const asked = input.method === 'POST' ? (new URLSearchParams(input.body ?? '').get('do') ?? '') : '';
     const [verb, ...rest] = asked.split(':');
     const list = rest.join(':');
@@ -328,7 +328,7 @@ export const actions = {
     if (!issue || issue.fields.keep === true) return;
     const key = `${type}/${slug}`;
     if ((await host.collections.find('issues', { where: { key }, limit: 1 })).count) return;
-    // A time chosen to send it, still to come: it waits for it (ADR 0147).
+    // A time chosen to send it, still to come: it waits for it (ADR 0148).
     const { zone } = await settingsOf(host);
     const due = sendAt(issue.fields.send_at, zone);
     const now = nowOf(input);
@@ -348,7 +348,7 @@ export const actions = {
     const now = nowOf(input);
     const settings = await settingsOf(host);
     const entries = await host.entries('issue');
-    // Issues whose time came (ADR 0147): the time read again, as the owner may have changed it.
+    // Issues whose time came (ADR 0148): the time read again, as the owner may have changed it.
     for (const waiting of (await host.collections.find('issues', { where: { state: 'waiting' }, order: 'due', limit: 20 })).rows) {
       const entry = entries.find((e) => `${e.type}/${e.slug}` === waiting.key);
       if (!entry) {
@@ -376,7 +376,7 @@ export const actions = {
     for (const row of rows) {
       if (!receives(row, list, settings.lists)) continue;
       try {
-        // In HTML too, drawn by the program in the site's look (ADR 0147 d5).
+        // In HTML too, drawn by the program in the site's look (ADR 0148 d5).
         await host.mail.send(String(row.email), 'issue', { entry: String(issue.key), link: entry.address, name: String(row.name ?? ''), unsubscribe: pageOf('leave', row), html: true });
         sent++;
       } catch {
@@ -458,7 +458,7 @@ export const actions = {
       host.collections.find('subscribers', { where: { state: 'left', left: { gte: since } }, limit: 0 }),
       host.collections.find('issues', { order: '-started', limit: 20 }),
     ]);
-    // Who receives each list (ADR 0147): read in pages, as a list may be long.
+    // Who receives each list (ADR 0148): read in pages, as a list may be long.
     const all = (await settingsOf(host)).lists;
     const subscribed: Row[] = [];
     for (let offset = 0; all.length && offset < confirmed.count; offset += 500) subscribed.push(...(await host.collections.find('subscribers', { where: { state: 'confirmed' }, order: 'id', limit: 500, offset })).rows);
@@ -479,7 +479,7 @@ export const actions = {
 };
 
 /**
- * The page where a subscriber chooses their lists (ADR 0147): what they
+ * The page where a subscriber chooses their lists (ADR 0148): what they
  * receive, a button to join or leave each list, and one that leaves
  * everything. Without lists, the confirmed page or the page that leaves.
  */

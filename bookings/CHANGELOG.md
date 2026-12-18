@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-Stays and people (ADR 0147): a service booked by the night, from the day of
+Stays and people (ADR 0148): a service booked by the night, from the day of
 arriving to the day of leaving, every night taken or none, its order counting
 the nights; people or rooms named on a service, one a line, each its own
 calendar, chosen by the visitor or the first free one, and the calendar in

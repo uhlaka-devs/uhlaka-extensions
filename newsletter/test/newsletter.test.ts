@@ -163,7 +163,7 @@ describe('a member', () => {
   });
 });
 
-describe('lists and a time to send (ADR 0147)', () => {
+describe('lists and a time to send (ADR 0148)', () => {
   const LISTS = 'Workshops\nNew pieces';
   const post = (values: Record<string, string>) => new URLSearchParams(values).toString();
 
