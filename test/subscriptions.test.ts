@@ -90,7 +90,7 @@ describe('a site with plans', () => {
       ['trial', 'number', false],
       ['level', 'text', false],
     ]);
-    // What the shop reads of a plan (ADR 0149 d4): by the week, with days free.
+    // What the shop reads of a plan (ADR 0151 d4): by the week, with days free.
     expect(plans.fields.filter((f) => f.renewsIn || f.trial).map((f) => f.key)).toEqual(['unit', 'trial']);
     const stopId = (await store.publishedTemplate(plans.id))!.find((b) => b.type === 'extension' && (b.content as { block?: string }).block === 'subscriptions/stop')!.id;
     await store.saveEntry(plans.id, { slug: 'gold', title: 'Gold', blocks: [], product: { price: '30', vat: 21 }, fields: { months: 1, level: 'Gold members' } });

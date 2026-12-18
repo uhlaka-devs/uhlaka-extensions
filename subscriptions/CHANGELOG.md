@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-Plans by the week, days free and a change of plan (ADR 0149 d4): a plan's
+Plans by the week, days free and a change of plan (ADR 0151 d4): a plan's
 "Counted in" says months or weeks, and "Days free first" gives a first period
 free (once for each buyer); the block "Change to this plan" moves a member to
 a dearer plan at once, with what is left of the period paid counted, or to a

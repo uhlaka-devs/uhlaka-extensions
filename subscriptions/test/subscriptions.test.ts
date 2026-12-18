@@ -168,7 +168,7 @@ describe('what the member and the owner see', () => {
   });
 });
 
-describe('weeks, days free and changing plan (ADR 0149 d4)', () => {
+describe('weeks, days free and changing plan (ADR 0151 d4)', () => {
   const MORE: TraitEntry[] = [
     { type: 'plans', slug: 'gold', address: '/plans/gold/', title: 'Gold', fields: { months: 1, level: 'Gold members' }, price: 3000, currency: 'RON' },
     { type: 'plans', slug: 'weekly', address: '/plans/weekly/', title: 'Weekly', fields: { months: 1, unit: 'Weeks', level: 'gold' }, price: 1000, currency: 'RON' },

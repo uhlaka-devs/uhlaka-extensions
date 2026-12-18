@@ -18,7 +18,7 @@
  *   and keeps the plan until the end of what they paid; the owner does the
  *   same from the order. A refund ends it at once.
  *
- * - A plan may renew by the week, and give days free first (ADR 0149 d4):
+ * - A plan may renew by the week, and give days free first (ADR 0151 d4):
  *   the shop sells it at nothing for those days, and the first renewal
  *   comes when they end.
  * - A member changes plan from the other plan's page (the block "Change to
@@ -137,7 +137,7 @@ export function addMonths(at: number, months: number): number {
 
 const DAY = 86_400_000;
 
-/** How a line of an order renews (ADR 0149 d4): every so many months, or weeks. */
+/** How a line of an order renews (ADR 0151 d4): every so many months, or weeks. */
 const unitOf = (value: unknown): 'months' | 'weeks' => (value === 'weeks' ? 'weeks' : 'months');
 /** One period after a time: so many months, or weeks. */
 export const after = (at: number, count: number, unit: 'months' | 'weeks'): number => (unit === 'weeks' ? at + count * 7 * DAY : addMonths(at, count));
@@ -212,7 +212,7 @@ async function end(host: Host, row: Row, at: number, plans: Entry[], told: boole
 const stateText = (row: Row, words: Words, language: unknown, plans: Entry[] = []): string => {
   const state = (['active', 'renewing', 'stopped', 'ended'] as const).find((s) => s === row.state) ?? 'ended';
   const date = state === 'ended' ? (row.ended ?? row.until) : row.until;
-  // A cheaper plan chosen (ADR 0149 d4): said instead of when it renews.
+  // A cheaper plan chosen (ADR 0151 d4): said instead of when it renews.
   const next = state === 'active' && typeof row.next === 'string' && row.next ? plans.find((p) => `${p.type}/${p.slug}` === row.next) : undefined;
   if (next) return say(words.next, { plan: next.title, date: dayOf(date, language) });
   return say(words[state], { date: dayOf(date, language) });
@@ -265,7 +265,7 @@ export const actions = {
       const periodKey = `${orderId}:${line.product}`;
       if ((await host.collections.find('periods', { where: { key: periodKey }, limit: 1 })).count) continue;
       const visitor = member?.id ?? '';
-      // A change of plan (ADR 0149 d4): the subscription it replaces ends now, without its "ended" message; the new one starts now.
+      // A change of plan (ADR 0151 d4): the subscription it replaces ends now, without its "ended" message; the new one starts now.
       const changes = typeof order.changes === 'string' && order.changes ? order.changes : '';
       if (changes) {
         const { rows: replaced } = await host.collections.find('subscriptions', { where: { order: changes, state: { ne: 'ended' } }, limit: 10 });
@@ -278,7 +278,7 @@ export const actions = {
       const from = had && had.state !== 'ended' && until > at ? until : at;
       const months = Number(line.renews);
       const unit = unitOf(line.renewsIn);
-      // Days free first (ADR 0149 d4): this period lasts them, and the first renewal comes after.
+      // Days free first (ADR 0151 d4): this period lasts them, and the first renewal comes after.
       const trial = Number(line.trial) > 0 ? Math.floor(Number(line.trial)) : 0;
       const next = trial ? from + trial * DAY : after(from, months, unit);
       const given = await levelOf(host, plan);
@@ -331,7 +331,7 @@ export const actions = {
     const due = await host.collections.find('subscriptions', { where: { state: 'active', until: { lte: stamp(at) } }, order: 'until', limit: AT_ONCE });
     for (const row of due.rows) {
       try {
-        // A cheaper plan chosen (ADR 0149 d4) takes the place of this one now, by renewing into it.
+        // A cheaper plan chosen (ADR 0151 d4) takes the place of this one now, by renewing into it.
         const made = row.next ? await host.orders.again(String(row.order), String(row.product), String(row.next)) : await host.orders.again(String(row.order), String(row.product));
         // Paid at once, the order's `order.paid` extends it; until then it waits as a renewal.
         const fresh = await host.collections.read('subscriptions', String(row.id));
@@ -390,7 +390,7 @@ export const actions = {
   },
 
   /**
-   * "Change to this plan", posted from a plan's page (ADR 0149 d4): the
+   * "Change to this plan", posted from a plan's page (ADR 0151 d4): the
    * member's subscription to another plan becomes this one. A plan that
    * costs more for a day starts now, at its price less what is left of the
    * period paid (an order taken as a renewal is, or sent to pay); one that

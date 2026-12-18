@@ -24,7 +24,7 @@ A member stops renewing with **Stop renewing** on the plan's page and keeps
 the plan until the end of what they paid; the owner does it from the order.
 A refund ends it at once.
 
-Days free (ADR 0149 d4) are given once to a buyer for a plan; the first
+Days free (ADR 0151 d4) are given once to a buyer for a plan; the first
 renewal comes when they end. A member changes plan with **Change to this
 plan** on the other plan's page: to a dearer plan (by the day) at once,
 less what is left of the period paid (`host.orders.changePlan`); to a
