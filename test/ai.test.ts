@@ -22,7 +22,9 @@ describe('the package', () => {
     const text = await Bun.file(file).text();
     const { pkg, problems } = parseExtension(JSON.parse(text));
     expect(problems).toEqual([]);
-    expect(pkg?.manifest.actions.map((a) => `${a.name}:${a.on}:${a.each}`)).toEqual(['write:block:null', 'translate:page:language', 'describe:page:null', 'title:page:null', 'pictures:block:null', 'library:media:null']);
+    expect(pkg?.manifest.actions.map((a) => `${a.name}:${a.on}:${a.each}`)).toEqual(['write:block:null', 'translate:page:language', 'describe:page:null', 'title:page:null', 'pictures:block:null', 'library:media:null', 'check:null:null', 'similar:null:null', 'summary:null:null']);
+    // The questions about conversations (ADR 0120 d7).
+    expect(pkg?.manifest.answers.map((a) => `${a.question}:${a.action}`)).toEqual(['comment.check:check', 'conversation.similar:similar', 'conversation.summary:summary']);
     expect(pkg?.manifest.actions.filter((a) => a.pictures).map((a) => a.name)).toEqual(['pictures', 'library']);
     const store = await Store.open(join(dir, 'site.db'));
     const called: string[] = [];
@@ -45,6 +47,13 @@ describe('the package', () => {
       expect(answer.page.title).toBe('ro:About');
       expect(called).toEqual(['https://api.anthropic.com/v1/messages']);
       expect((await store.extensionRows('ai', 'usage')).map((r) => r.action)).toEqual(['translate']);
+      // A post that insults someone is held with why, through the program's question (ADR 0120 d7).
+      const talking = extensionHost(store, { fetch: async () => Response.json(claude(['abuse', 'It insults another visitor.'])) });
+      try {
+        expect(await talking.ask('comment.check', { name: 'Bob', words: 'You idiot.', language: 'en', entry: '/blog/oak/', title: 'On oak' })).toEqual([{ answer: 'hold', by: 'AI writing', reason: 'It insults another visitor.' }]);
+      } finally {
+        talking.close();
+      }
     } finally {
       host.close();
       store.close();

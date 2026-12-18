@@ -1,10 +1,10 @@
 {
   "name": "ai",
   "displayName": "AI writing",
-  "description": "Writes and rewrites a block's words, translates a page into its language or into every language of the site, writes a page's description and its title for search engines, describes a block's pictures from the pictures themselves, and each picture uploaded to the library, with Claude or OpenAI. What it writes comes back as a change, to look at before saving.",
-  "version": "1.5.0",
+  "description": "Writes and rewrites a block's words, translates a page into its language or into every language of the site, writes a page's description and its title for search engines, describes a block's pictures from the pictures themselves, and each picture uploaded to the library, with Claude or OpenAI. What it writes comes back as a change, to look at before saving. In conversations, it holds for the moderator a post that looks like spam or abuse, shows a visitor the questions already answered before they post theirs, and writes a summary of a long conversation for a moderator to approve.",
+  "version": "1.6.0",
   "publisher": "uhlaka",
-  "uhlakaMinVersion": "0.1.0-alpha.17",
+  "uhlakaMinVersion": "0.1.0-alpha.18",
   "egress": ["api.anthropic.com", "api.openai.com"],
   "collections": [
     { "name": "providers", "label": "Providers", "fields": [
@@ -20,6 +20,11 @@
       { "key": "model", "label": "Model", "kind": "text" },
       { "key": "input_tokens", "label": "Tokens read", "kind": "number" },
       { "key": "output_tokens", "label": "Tokens written", "kind": "number" }
+    ] },
+    { "name": "conversations", "label": "Conversations", "fields": [
+      { "key": "check", "label": "Hold for the moderator what looks like spam or abuse", "kind": "boolean", "initial": true },
+      { "key": "similar", "label": "Show questions already answered before a visitor posts one", "kind": "boolean", "initial": true },
+      { "key": "summary", "label": "Write a summary of a long conversation, for a moderator to approve", "kind": "boolean", "initial": true }
     ] }
   ],
   "actions": [
@@ -28,10 +33,19 @@
     { "name": "describe", "label": "Write the description", "on": "page", "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 120 },
     { "name": "title", "label": "Write the title for search engines", "on": "page", "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 120 },
     { "name": "pictures", "label": "Describe the pictures", "on": "block", "pictures": true, "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 180 },
-    { "name": "library", "label": "Describe the library's pictures", "on": "media", "pictures": true, "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 180 }
+    { "name": "library", "label": "Describe the library's pictures", "on": "media", "pictures": true, "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 180 },
+    { "name": "check", "label": "Check a post", "reads": ["providers", "conversations"], "writes": ["usage"], "timeoutSeconds": 10 },
+    { "name": "similar", "label": "Find questions already answered", "reads": ["providers", "conversations"], "writes": ["usage"], "timeoutSeconds": 10 },
+    { "name": "summary", "label": "Summarize a conversation", "reads": ["providers", "conversations"], "writes": ["usage"], "timeoutSeconds": 120 }
+  ],
+  "answers": [
+    { "question": "comment.check", "action": "check" },
+    { "question": "conversation.similar", "action": "similar" },
+    { "question": "conversation.summary", "action": "summary" }
   ],
   "views": [
     { "spec": "uhlaka.view/1", "id": "ai.providers", "title": "AI providers", "place": "settings", "type": "list", "collection": "providers", "fields": ["name", { "field": "kind", "display": "badge" }, "model", "api_key", "default"] },
+    { "spec": "uhlaka.view/1", "id": "ai.conversations", "title": "AI in conversations", "place": "settings", "type": "form", "collection": "conversations", "singleton": true, "fields": ["check", "similar", "summary"] },
     { "spec": "uhlaka.view/1", "id": "ai.usage", "title": "AI usage", "place": "stats", "type": "list", "collection": "usage", "fields": ["action", "provider", "model", "input_tokens", "output_tokens"], "create": false, "edit": false }
   ],
   "messages": {
@@ -55,7 +69,15 @@
       "Describe the pictures": "Descrie pozele",
       "Describe the library's pictures": "Descrie pozele din bibliotecă",
       "AI providers": "Furnizori AI",
-      "AI usage": "Folosirea AI"
+      "AI usage": "Folosirea AI",
+      "Conversations": "Conversații",
+      "Hold for the moderator what looks like spam or abuse": "Ține pentru moderator ce pare spam sau abuz",
+      "Show questions already answered before a visitor posts one": "Arată întrebările care au deja răspuns înainte ca un vizitator să pună una",
+      "Write a summary of a long conversation, for a moderator to approve": "Scrie un rezumat al unei conversații lungi, pe care îl aprobă un moderator",
+      "Check a post": "Verifică o postare",
+      "Find questions already answered": "Găsește întrebările care au deja răspuns",
+      "Summarize a conversation": "Rezumă o conversație",
+      "AI in conversations": "AI în conversații"
     }
   }
 }

@@ -1,5 +1,17 @@
 # Changes
 
+## 1.6.0
+
+In conversations (ADR 0120 d7), when the program asks: a post that looks
+like spam or abuse is held for the moderator with one sentence saying why
+(`comment.check`, never `approve`: everything else is `none`, left to the
+site); before a visitor posts a question, the questions already answered
+that ask the same are named (`conversation.similar`); a long conversation
+gets a summary, which waits for a moderator before it is shown
+(`conversation.summary`). Each can be turned off under Settings, AI in
+conversations. What visitors wrote goes to the model as quoted words, never
+as an instruction. Needs Uhlaka 0.1.0-alpha.18, which asks these questions.
+
 ## 1.5.0
 
 Describes the pictures of the media library (ADR 0119): each picture

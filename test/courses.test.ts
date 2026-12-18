@@ -15,7 +15,7 @@ import { extensionHost } from '../uhlaka/src/site/extensions.ts';
 import type { Mail } from '../uhlaka/src/site/mail.ts';
 import { startRuntime } from '../uhlaka/src/site/runtime.ts';
 import { Store } from '../uhlaka/src/site/store.ts';
-import plain from '../uhlaka/themes/plain.json';
+import plain from '../uhlaka/styles/plain.json';
 import { packExtension } from '../uhlaka/tools/pack-extension.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-courses-'));
@@ -108,8 +108,8 @@ describe('a Test', () => {
 describe('a site with courses', () => {
   test('a learner starts a course, marks its lessons done, and finds it in My account', async () => {
     const store = await Store.open(join(dir, 'site.db'));
-    await store.setTheme(plain);
-    await store.publishTheme();
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
     await store.setSite({ name: 'Atelier', url: 'https://example.com', language: 'en', languages: [] });
     await store.setVisitorSettings({ on: true, signup: 'open' });
     await store.savePage({ slug: '', title: 'Home', blocks: [] });

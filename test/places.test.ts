@@ -15,7 +15,7 @@ const places: Record<string, Record<string, ViewPlace>> = {
   sameday: { 'sameday.settings': 'settings.delivery', 'sameday.shipments': 'orders' },
   cargus: { 'cargus.settings': 'settings.delivery', 'cargus.shipments': 'orders' },
   'accounting-ro': { 'accounting-ro.settings': 'settings.invoices' },
-  ai: { 'ai.providers': 'settings', 'ai.usage': 'stats' },
+  ai: { 'ai.providers': 'settings', 'ai.conversations': 'settings', 'ai.usage': 'stats' },
   newsletter: { 'newsletter.subscribers': 'people', 'newsletter.settings': 'settings', 'newsletter.report': 'stats' },
 };
 
