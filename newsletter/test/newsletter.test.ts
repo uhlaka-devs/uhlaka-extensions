@@ -9,7 +9,7 @@
 import { describe, expect, test } from 'bun:test';
 import { testHost } from '@uhlaka/sdk';
 import type { TraitEntry } from '@uhlaka/sdk';
-import { actions, BATCH, wordsFor } from '../index.ts';
+import { actions, BATCH, receives, sendAt, wordsFor } from '../index.ts';
 
 const ISSUE: TraitEntry = { type: 'newsletter', slug: 'december', address: '/newsletter/december/', title: 'December news', fields: {} };
 const QUIET: TraitEntry = { type: 'newsletter', slug: 'archive-only', address: '/newsletter/archive-only/', title: 'Old', fields: { keep: true } };
@@ -94,7 +94,7 @@ describe('an issue', () => {
     await actions.send({ now: NOW }, host);
     expect(mail).toHaveLength(BATCH);
     expect(rows.issues![0]).toMatchObject({ state: 'sending', sent: BATCH });
-    expect(mail[0]).toEqual({ id: 'p0@example.com', message: 'issue', values: { entry: 'newsletter/december', link: '/newsletter/december/', name: 'P0', unsubscribe: '/_/x/newsletter/leave?s=s0000&k=k0&l=en' } });
+    expect(mail[0]).toEqual({ id: 'p0@example.com', message: 'issue', values: { entry: 'newsletter/december', link: '/newsletter/december/', name: 'P0', unsubscribe: '/_/x/newsletter/leave?s=s0000&k=k0&l=en', html: true } });
     await actions.send({ now: NOW + 60_000 }, host);
     expect(mail).toHaveLength(135);
     expect(new Set(mail.map((m) => m.id)).size).toBe(135);
@@ -160,5 +160,80 @@ describe('a member', () => {
     const report = (await actions.report({ range: 30, now: NOW }, host)) as { totals: { value: number }[]; lists: { rows: unknown[] }[] };
     expect(report.totals.map((t) => t.value)).toEqual([2, 1, 1, 1]);
     expect(report.lists[0]!.rows).toEqual([{ label: 'December news', value: 2 }]);
+  });
+});
+
+describe('lists and a time to send (ADR 0147)', () => {
+  const LISTS = 'Workshops\nNew pieces';
+  const post = (values: Record<string, string>) => new URLSearchParams(values).toString();
+
+  test('confirming chooses every list or one; the page then joins or leaves each, and the last one left leaves', async () => {
+    const { host, rows, mail } = fresh({ rows: { settings: [{ id: 's', waiting_days: 7, lists: LISTS }] } });
+    await join(host, { email: 'ana@example.com' });
+    const link = mail[0]!.values!.link!;
+    const page = (await actions.confirm({ method: 'GET', query: params(link) }, host)) as Record<string, any>;
+    expect(page.page.posts.map((p: { label: string }) => p.label)).toEqual(['Confirm: every list', 'Confirm: only Workshops', 'Confirm: only New pieces']);
+    const done = (await actions.confirm({ method: 'POST', query: params(link), body: post(page.page.posts[1].values), now: NOW }, host)) as Record<string, any>;
+    expect(rows.subscribers![0]).toMatchObject({ state: 'confirmed', lists: 'Workshops' });
+    expect(done.page.posts.map((p: { label: string }) => p.label)).toEqual(['Stop receiving Workshops', 'Also receive New pieces', 'Leave the newsletter, every list']);
+
+    // Pressed on the same page: it joins.
+    await actions.confirm({ method: 'POST', query: params(link), body: post(done.page.posts[1].values) }, host);
+    expect(rows.subscribers![0]!.lists).toBe('');
+    const leave = { s: String(rows.subscribers![0]!.id), k: String(rows.subscribers![0]!.secret) };
+    const shown = (await actions.leave({ method: 'GET', query: leave }, host)) as Record<string, any>;
+    expect(shown.page.posts.map((p: { label: string }) => p.label)).toEqual(['Stop receiving Workshops', 'Stop receiving New pieces', 'Leave the newsletter, every list']);
+    await actions.leave({ method: 'POST', query: leave, body: post(shown.page.posts[0].values) }, host);
+    expect(rows.subscribers![0]).toMatchObject({ state: 'confirmed', lists: 'New pieces' });
+    await actions.leave({ method: 'POST', query: leave, body: post({ ...leave, do: 'leave:New pieces' }), now: NOW }, host);
+    expect(rows.subscribers![0]).toMatchObject({ state: 'left', lists: '' });
+  });
+
+  test('an issue for one list reaches only those who receive it; one for a list no longer named is stopped', async () => {
+    const all = ['Workshops', 'New pieces'];
+    expect(receives({ lists: '' }, 'Workshops', all)).toBe(true);
+    expect(receives({ lists: 'New pieces' }, 'Workshops', all)).toBe(false);
+    expect(receives({ lists: 'New pieces' }, '', all)).toBe(true);
+    const issue = { ...ISSUE, fields: { list: 'Workshops' } };
+    const subscribers = [
+      { id: 'a', email: 'a@example.com', state: 'confirmed', lists: '', secret: 'k' },
+      { id: 'b', email: 'b@example.com', state: 'confirmed', lists: 'New pieces', secret: 'k' },
+      { id: 'c', email: 'c@example.com', state: 'confirmed', lists: 'Workshops', secret: 'k' },
+    ];
+    const { host, rows, mail } = fresh({ entries: { issue: [issue] }, rows: { settings: [{ id: 's', lists: LISTS }], subscribers } });
+    await actions.published({ type: 'newsletter', slug: 'december', now: NOW }, host);
+    await actions.send({ now: NOW }, host);
+    expect(mail.map((m) => m.id)).toEqual(['a@example.com', 'c@example.com']);
+    expect(rows.issues![0]).toMatchObject({ state: 'sent', list: 'Workshops', sent: 2 });
+
+    const gone = fresh({ entries: { issue: [issue] }, rows: { settings: [{ id: 's', lists: 'New pieces' }], subscribers } });
+    await actions.published({ type: 'newsletter', slug: 'december', now: NOW }, gone.host);
+    await actions.send({ now: NOW }, gone.host);
+    expect(gone.mail).toHaveLength(0);
+    expect(gone.rows.issues![0]).toMatchObject({ state: 'stopped', note: 'no list named "Workshops" in the settings' });
+  });
+
+  test('"Send at" is read in the settings\' zone; the issue waits for it, and the time is read again', async () => {
+    expect(new Date(sendAt('2026-12-24 09:00', 'Europe/Bucharest')!).toISOString()).toBe('2026-12-24T07:00:00.000Z');
+    expect(new Date(sendAt('2026-07-01T18:30', 'Europe/Bucharest')!).toISOString()).toBe('2026-07-01T15:30:00.000Z');
+    expect(new Date(sendAt('2026-12-24', 'UTC')!).toISOString()).toBe('2026-12-24T09:00:00.000Z');
+    expect(sendAt('', 'UTC')).toBeNull();
+    expect(sendAt('next Tuesday', 'UTC')).toBeNull();
+
+    const issue = { ...ISSUE, fields: { send_at: '2026-12-08 09:00' } };
+    const { host, rows, mail } = fresh({ entries: { issue: [issue] }, rows: { settings: [{ id: 's', zone: 'Europe/Bucharest' }], subscribers: [{ id: 'a', email: 'a@example.com', state: 'confirmed', secret: 'k' }] } });
+    await actions.published({ type: 'newsletter', slug: 'december', now: NOW }, host);
+    expect(rows.issues![0]).toMatchObject({ state: 'waiting', due: Date.parse('2026-12-08T07:00:00Z'), started: '' });
+    expect(((await actions.sent({ entries: ['december'] }, host)) as { values: Record<string, string> }).values.december).toContain('2026-12-08');
+    await actions.send({ now: NOW }, host);
+    expect(mail).toHaveLength(0);
+    // The owner moves it a day later: it waits for that.
+    issue.fields.send_at = '2026-12-09 09:00';
+    await actions.send({ now: Date.parse('2026-12-08T08:00:00Z') }, host);
+    expect(mail).toHaveLength(0);
+    expect(rows.issues![0]!.due).toBe(Date.parse('2026-12-09T07:00:00Z'));
+    await actions.send({ now: Date.parse('2026-12-09T07:00:00Z') }, host);
+    expect(mail).toHaveLength(1);
+    expect(rows.issues![0]).toMatchObject({ state: 'sent', sent: 1 });
   });
 });

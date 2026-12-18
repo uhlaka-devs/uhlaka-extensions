@@ -1,6 +1,6 @@
 # Bookings
 
-Appointments, free or paid (ADR 0114).
+Appointments and stays, free or paid (ADR 0114, ADR 0147).
 
 1. Turn on the shop (Settings → Shop) if any service is paid. A service with
    no price is free and needs no shop.
@@ -12,8 +12,24 @@ Appointments, free or paid (ADR 0114).
    **Weekly hours** (`Mon-Fri 09:00-17:00; Sat 10:00-13:00`), and if you
    like every how many minutes a time starts, how many days ahead it may be
    booked (30) and how many hours of notice it needs (2).
+   - **Booked by** the night, for rooms and stays: the visitor picks the day
+     they arrive and the day they leave, every night must be free, and the
+     price is counted for each night. **Arrives from** and **leaves by** are
+     the hours shown on the booking.
+   - **People or rooms**, one a line (such as "Ana" and "Mihai", or "Room 1"
+     and "Room 2"): each has its own calendar, and the visitor chooses one
+     or takes the first free.
+   - **Visitors may type a coupon**: the block shows a Coupon field, and the shop's
+     coupons lower the order.
 4. Settings → Bookings: the time zone, the days closed, how long a paid
-   booking waits for its payment, cancelling and the reminder.
+   booking waits for its payment, cancelling and the reminder. If you allow
+   it, a visitor may also cancel a **paid** booking within the same hours and
+   get the whole order back, when the way they paid gives money back by
+   itself (a card); otherwise they ask you.
+5. Also in Settings → Bookings, after a minute: the **address of the calendar
+   feed**. Add it to your calendar app (Google Calendar, Apple Calendar,
+   Outlook) as a calendar "from the internet" to see every booking there.
+   Keep it private; clear it and a new one is made.
 
 The block **Book** is on every service's page. A visitor picks a day and a
 time; left without a time, or with one that is taken, they are shown the
@@ -23,7 +39,8 @@ to pay, and it is confirmed when paid. Not paid in time, it is released.
 Every booking is told by e-mail ("Booked", with a link to its page, where a
 free one is cancelled with a button), with a reminder before it.
 
-The calendar of bookings is in the admin's **Shop** group. A paid booking's
+The calendar of bookings is in the admin's **Shop** group, for everyone or
+one person or room, a stay drawn over each of its days. A paid booking's
 time is on its order, and a refund cancels it. Members see theirs in My
 account. What it keeps is not content: each booking, with the name, address
 and phone given.

@@ -17,6 +17,17 @@
  *   one button, which mail programs also post to by themselves (RFC 8058).
  *   Leaving keeps only the address and the day, so the owner sees who left;
  *   the address is no longer one the extension may write to.
+ *
+ * Since 1.1.0 (ADR 0147):
+ *
+ * - Each issue also goes **in HTML**, drawn by the program in the site's look
+ *   (`html: true`), beside its text; mail programs that show only text show
+ *   that.
+ * - The owner may name **lists** in Settings → Newsletter. A subscriber
+ *   confirms every list or one, and changes them on the page each issue links
+ *   to; an issue names the list it goes to, or goes to everyone.
+ * - An issue may say **when it is sent** ("Send at"), in the settings' time
+ *   zone: published before then, it waits; the time may change until then.
  */
 type Host = import('@uhlaka/sdk').ExtensionHost;
 type Entry = import('@uhlaka/sdk').TraitEntry;
@@ -45,6 +56,17 @@ const WORDS = {
     stateConfirmed: 'Subscribed, at {email}',
     stateLeft: 'You left it',
     none: 'You are not subscribed. Sign up with the block on any issue’s page.',
+    confirmEvery: 'Confirm: every list',
+    confirmOnly: 'Confirm: only {list}',
+    listsText: 'You receive: {lists}.',
+    listsNone: 'You receive no list now.',
+    listsChoose: 'Choose what you receive; each button changes one list.',
+    joinList: 'Also receive {list}',
+    leaveList: 'Stop receiving {list}',
+    leaveAll: 'Leave the newsletter, every list',
+    changedTitle: 'Your newsletter',
+    noList: 'no list named "{list}" in the settings',
+    waitingUntil: 'waits until {at}',
   },
   ro: {
     checkTitle: 'Verifică-ți e-mailul',
@@ -68,6 +90,17 @@ const WORDS = {
     stateConfirmed: 'Abonat, la {email}',
     stateLeft: 'Te-ai dezabonat',
     none: 'Nu ești abonat. Abonează-te cu blocul de pe pagina oricărui număr.',
+    confirmEvery: 'Confirm: toate listele',
+    confirmOnly: 'Confirm: doar {list}',
+    listsText: 'Primești: {lists}.',
+    listsNone: 'Acum nu primești nicio listă.',
+    listsChoose: 'Alege ce primești; fiecare buton schimbă o listă.',
+    joinList: 'Primește și {list}',
+    leaveList: 'Nu mai primi {list}',
+    leaveAll: 'Dezabonează-te de la tot newsletterul',
+    changedTitle: 'Newsletterul tău',
+    noList: 'nicio listă numită „{list}” în setări',
+    waitingUntil: 'așteaptă până la {at}',
   },
 } as const;
 type Words = Record<keyof (typeof WORDS)['en'], string>;
@@ -86,6 +119,68 @@ export const BATCH = 100;
 const AGAIN = 10 * MINUTE;
 /** The words the visitor agreed to, kept with their sign-up. */
 const CONSENT = "Send me this site's newsletter by e-mail. I can leave at any time, with the link in each message.";
+
+/** A field's lines, each once: the lists the owner named, or those a subscriber receives. */
+export const linesOf = (value: unknown): string[] =>
+  typeof value === 'string' ? [...new Set(value.split(/\r?\n/).map((l) => l.trim().slice(0, 80)).filter(Boolean))].slice(0, 20) : [];
+
+/** The lists a subscriber receives, of the site's: all of them while they chose none (one who signed up before lists, or chose every one). */
+export const listsOf = (row: Row, all: string[]): string[] => {
+  const own = linesOf(row.lists).filter((l) => all.includes(l));
+  return own.length ? own : all;
+};
+
+/** Whether an issue for `list` ('' for everyone) goes to this subscriber. */
+export const receives = (row: Row, list: string, all: string[]): boolean => !list || listsOf(row, all).includes(list);
+
+interface Settings {
+  days: number;
+  lists: string[];
+  zone: string;
+}
+
+const isZone = (zone: unknown): zone is string => {
+  if (typeof zone !== 'string' || !zone) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+async function settingsOf(host: Host): Promise<Settings> {
+  const [row] = await host.collections.list('settings');
+  return {
+    days: Math.min(Math.max(Math.floor(Number(row?.waiting_days) || 7), 1), 90),
+    lists: linesOf(row?.lists),
+    zone: isZone(row?.zone) ? (row!.zone as string) : 'Europe/Bucharest',
+  };
+}
+
+/** How far a zone is ahead of UTC at a moment, in milliseconds. */
+function offsetAt(at: number, zone: string): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      .formatToParts(at)
+      .map((p) => [p.type, p.value]),
+  );
+  return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second)) - Math.floor(at / 1000) * 1000;
+}
+
+/**
+ * The moment an issue's "Send at" names, in the settings' zone: `2026-12-24
+ * 09:00` (or with a `T`, or a day alone, at 09:00). Null when it names none.
+ */
+export function sendAt(value: unknown, zone: string): number | null {
+  const found = typeof value === 'string' ? /^\s*(\d{4})-(\d{2})-(\d{2})(?:[T\s]+([01]?\d|2[0-3])[:.]([0-5]\d))?\s*$/.exec(value) : null;
+  if (!found) return null;
+  const wall = Date.UTC(Number(found[1]), Number(found[2]) - 1, Number(found[3]), found[4] ? Number(found[4]) : 9, found[5] ? Number(found[5]) : 0);
+  if (Number.isNaN(wall)) return null;
+  let at = wall - offsetAt(wall, zone);
+  at = wall - offsetAt(at, zone);
+  return at;
+}
 
 const nowOf = (input: { now?: unknown; at?: unknown }): number =>
   typeof input.now === 'number' ? input.now : typeof input.at === 'string' && !Number.isNaN(Date.parse(input.at)) ? Date.parse(input.at) : Date.now();
@@ -173,12 +268,21 @@ export const actions = {
     const row = await named(host, input);
     if (!row || row.state === 'left') return { page: { title: words.goneTitle, blocks: [text(words.goneText), button(words.backButton, '/')] } };
     const email = String(row.email);
-    if (row.state === 'confirmed') return { page: { title: words.confirmedTitle, blocks: [text(say(words.confirmedText, { email })), button(words.backButton, '/')] } };
-    if (input.method === 'POST') {
-      await host.collections.update('subscribers', String(row.id), { state: 'confirmed', confirmed: stamp(nowOf(input)) });
-      return { page: { title: words.confirmedTitle, blocks: [text(say(words.confirmedText, { email })), button(words.backButton, '/')] } };
+    const { lists } = await settingsOf(host);
+    if (row.state === 'confirmed') {
+      // A button of the page that chooses lists, pressed on this address: it does what it does on "leave".
+      if (input.method === 'POST' && new URLSearchParams(input.body ?? '').get('do')) return actions.leave(input, host);
+      return manage(host, input, row, lists, [text(say(words.confirmedText, { email }))], words.confirmedTitle);
     }
-    return { page: { title: words.confirmTitle, blocks: [text(say(words.confirmText, { email }))], posts: [{ label: words.confirmButton, values: { s: String(row.id), k: String(row.secret) } }] } };
+    if (input.method === 'POST') {
+      // Every list, or the one chosen (ADR 0147).
+      const only = new URLSearchParams(input.body ?? '').get('only') ?? '';
+      const kept = await host.collections.update('subscribers', String(row.id), { state: 'confirmed', confirmed: stamp(nowOf(input)), lists: lists.includes(only) ? only : '' });
+      return manage(host, input, { ...row, ...kept }, lists, [text(say(words.confirmedText, { email }))], words.confirmedTitle);
+    }
+    const values = { s: String(row.id), k: String(row.secret) };
+    const posts = lists.length ? [{ label: words.confirmEvery, values }, ...lists.slice(0, 20).map((list) => ({ label: say(words.confirmOnly, { list }), values: { ...values, only: list } }))] : [{ label: words.confirmButton, values }];
+    return { page: { title: words.confirmTitle, blocks: [text(say(words.confirmText, { email }))], posts } };
   },
 
   /**
@@ -192,9 +296,24 @@ export const actions = {
     if (!row) return { page: { title: words.goneTitle, blocks: [text(words.goneText), button(words.backButton, '/')] } };
     const email = String(row.email);
     if (row.state === 'left') return { page: { title: words.leftTitle, blocks: [text(say(words.leftText, { email })), button(words.backButton, '/')] } };
+    const { lists } = await settingsOf(host);
+    // One list joined or left (ADR 0147); a post without `do`, as a mail program's one click is, leaves everything.
+    const asked = input.method === 'POST' ? (new URLSearchParams(input.body ?? '').get('do') ?? '') : '';
+    const [verb, ...rest] = asked.split(':');
+    const list = rest.join(':');
+    if (row.state === 'confirmed' && lists.includes(list) && (verb === 'join' || verb === 'leave')) {
+      const now = listsOf(row, lists);
+      const next = verb === 'join' ? [...new Set([...now, list])] : now.filter((l) => l !== list);
+      if (next.length) {
+        const kept = await host.collections.update('subscribers', String(row.id), { lists: next.length === lists.length ? '' : next.join('\n') });
+        return manage(host, input, { ...row, ...kept }, lists, [], words.changedTitle);
+      }
+      // The last list left: they leave the newsletter.
+    }
+    if (input.method === 'GET' && row.state === 'confirmed' && lists.length) return manage(host, input, row, lists, [text(say(words.leaveText, { email }))], words.changedTitle);
     if (input.method === 'POST') {
       // Only the address and the day are kept, so the owner sees who left; the address may no longer be written to.
-      await host.collections.update('subscribers', String(row.id), { state: 'left', name: '', visitor: '', consent: '', left: stamp(nowOf(input)), secret: secretOf() });
+      await host.collections.update('subscribers', String(row.id), { state: 'left', name: '', visitor: '', consent: '', lists: '', left: stamp(nowOf(input)), secret: secretOf() });
       await host.mail.forget(email).catch(() => {});
       return { page: { title: words.leftTitle, blocks: [text(say(words.leftText, { email })), button(words.backButton, '/')] } };
     }
@@ -209,8 +328,12 @@ export const actions = {
     if (!issue || issue.fields.keep === true) return;
     const key = `${type}/${slug}`;
     if ((await host.collections.find('issues', { where: { key }, limit: 1 })).count) return;
+    // A time chosen to send it, still to come: it waits for it (ADR 0147).
+    const { zone } = await settingsOf(host);
+    const due = sendAt(issue.fields.send_at, zone);
+    const now = nowOf(input);
     try {
-      await host.collections.insert('issues', { key, slug, title: issue.title, state: 'sending', cursor: '', sent: 0, failed: 0, started: stamp(nowOf(input)), finished: '' });
+      await host.collections.insert('issues', { key, slug, title: issue.title, state: due && due > now ? 'waiting' : 'sending', list: typeof issue.fields.list === 'string' ? issue.fields.list.trim() : '', due: due ?? 0, note: '', cursor: '', sent: 0, failed: 0, started: due && due > now ? '' : stamp(now), finished: '' });
     } catch {
       // Published twice at once: queued by the other.
     }
@@ -222,30 +345,51 @@ export const actions = {
    * while it is sent gets it too; one who leaves meanwhile does not.
    */
   async send(input: { now?: unknown; at?: unknown }, host: Host) {
+    const now = nowOf(input);
+    const settings = await settingsOf(host);
+    const entries = await host.entries('issue');
+    // Issues whose time came (ADR 0147): the time read again, as the owner may have changed it.
+    for (const waiting of (await host.collections.find('issues', { where: { state: 'waiting' }, order: 'due', limit: 20 })).rows) {
+      const entry = entries.find((e) => `${e.type}/${e.slug}` === waiting.key);
+      if (!entry) {
+        await host.collections.update('issues', String(waiting.id), { state: 'stopped', finished: stamp(now) });
+        continue;
+      }
+      const due = sendAt(entry.fields.send_at, settings.zone) ?? 0;
+      if (due > now) {
+        if (due !== Number(waiting.due)) await host.collections.update('issues', String(waiting.id), { due });
+        continue;
+      }
+      await host.collections.update('issues', String(waiting.id), { state: 'sending', started: stamp(now), list: typeof entry.fields.list === 'string' ? entry.fields.list.trim() : String(waiting.list ?? '') });
+    }
     const [issue] = (await host.collections.find('issues', { where: { state: 'sending' }, order: 'started', limit: 1 })).rows;
     if (!issue) return;
-    const entry: Entry | undefined = (await host.entries('issue')).find((e) => `${e.type}/${e.slug}` === issue.key);
+    const entry: Entry | undefined = entries.find((e) => `${e.type}/${e.slug}` === issue.key);
     // Taken off the site while it was sent: the rest are not sent.
-    if (!entry) return void (await host.collections.update('issues', String(issue.id), { state: 'stopped', finished: stamp(nowOf(input)) }));
+    if (!entry) return void (await host.collections.update('issues', String(issue.id), { state: 'stopped', finished: stamp(now) }));
+    // A list the settings no longer name: sent to nobody, and the owner reads why.
+    const list = typeof issue.list === 'string' ? issue.list : '';
+    if (list && !settings.lists.includes(list)) return void (await host.collections.update('issues', String(issue.id), { state: 'stopped', note: say(wordsFor('en').noList, { list }), finished: stamp(now) }));
     const { rows } = await host.collections.find('subscribers', { where: { state: 'confirmed', ...(issue.cursor ? { id: { gt: issue.cursor } } : {}) }, order: 'id', limit: BATCH });
     let sent = Number(issue.sent) || 0;
     let failed = Number(issue.failed) || 0;
     for (const row of rows) {
+      if (!receives(row, list, settings.lists)) continue;
       try {
-        await host.mail.send(String(row.email), 'issue', { entry: String(issue.key), link: entry.address, name: String(row.name ?? ''), unsubscribe: pageOf('leave', row) });
+        // In HTML too, drawn by the program in the site's look (ADR 0147 d5).
+        await host.mail.send(String(row.email), 'issue', { entry: String(issue.key), link: entry.address, name: String(row.name ?? ''), unsubscribe: pageOf('leave', row), html: true });
         sent++;
       } catch {
         failed++;
       }
     }
     const done = rows.length < BATCH;
-    await host.collections.update('issues', String(issue.id), { cursor: rows.length ? String(rows.at(-1)!.id) : issue.cursor, sent, failed, ...(done ? { state: 'sent', finished: stamp(nowOf(input)) } : {}) });
+    await host.collections.update('issues', String(issue.id), { cursor: rows.length ? String(rows.at(-1)!.id) : issue.cursor, sent, failed, ...(done ? { state: 'sent', finished: stamp(now) } : {}) });
   },
 
   /** Every hour: a sign-up not confirmed within the days set is forgotten, with its address. */
   async tick(input: { now?: unknown; at?: unknown }, host: Host) {
-    const [settings] = await host.collections.list('settings');
-    const days = Math.min(Math.max(Math.floor(Number(settings?.waiting_days) || 7), 1), 90);
+    const { days } = await settingsOf(host);
     const { rows } = await host.collections.find('subscribers', { where: { state: 'waiting', asked: { lt: nowOf(input) - days * DAY } }, limit: 200 });
     for (const row of rows) {
       await host.collections.delete('subscribers', String(row.id));
@@ -268,10 +412,12 @@ export const actions = {
   async mine(input: Asked, host: Host) {
     const words = wordsFor(input.language);
     const rows = await mineOf(host, input.visitor);
+    const all = (await settingsOf(host)).lists;
     return {
       rows: rows.map((row) => {
         const email = String(row.email);
-        const state = row.state === 'confirmed' ? say(words.stateConfirmed, { email }) : row.state === 'waiting' ? say(words.stateWaiting, { email }) : words.stateLeft;
+        const lists = all.length && row.state === 'confirmed' ? ` ${say(words.listsText, { lists: listsOf(row, all).join(', ') })}` : '';
+        const state = (row.state === 'confirmed' ? say(words.stateConfirmed, { email }) : row.state === 'waiting' ? say(words.stateWaiting, { email }) : words.stateLeft) + lists;
         return { title: email, state, progress: null, href: row.state === 'confirmed' ? pageOf('leave', row) : '' };
       }),
       empty: words.none,
@@ -282,15 +428,20 @@ export const actions = {
   async data(input: Asked, host: Host) {
     const rows = await mineOf(host, input.visitor);
     if (!rows.length) return {};
-    return { newsletter: rows.map((r) => ({ email: r.email, name: r.name, state: r.state, language: r.language, consent: r.consent, signedUp: r.joined, confirmed: r.confirmed, left: r.left })) };
+    const all = (await settingsOf(host)).lists;
+    return { newsletter: rows.map((r) => ({ email: r.email, name: r.name, state: r.state, ...(all.length && r.state === 'confirmed' ? { lists: listsOf(r, all) } : {}), language: r.language, consent: r.consent, signedUp: r.joined, confirmed: r.confirmed, left: r.left })) };
   },
 
   /** The column Sent of the issues' list. */
-  async sent(input: { entries?: unknown }, host: Host) {
+  async sent(input: { entries?: unknown; language?: unknown }, host: Host) {
     const values: Record<string, string> = {};
     for (const slug of Array.isArray(input.entries) ? input.entries.filter((e): e is string => typeof e === 'string') : []) {
       const [issue] = (await host.collections.find('issues', { where: { slug }, limit: 1 })).rows;
-      if (issue) values[slug] = issue.state === 'sending' ? `… ${Number(issue.sent) || 0}` : `${Number(issue.sent) || 0}`;
+      if (!issue) continue;
+      const words = wordsFor(input.language);
+      if (issue.state === 'waiting') values[slug] = say(words.waitingUntil, { at: stamp(Number(issue.due)).replace('T', ' ') + ' UTC' });
+      else if (issue.state === 'stopped' && issue.note) values[slug] = String(issue.note);
+      else values[slug] = issue.state === 'sending' ? `… ${Number(issue.sent) || 0}` : `${Number(issue.sent) || 0}`;
     }
     return { values };
   },
@@ -307,6 +458,10 @@ export const actions = {
       host.collections.find('subscribers', { where: { state: 'left', left: { gte: since } }, limit: 0 }),
       host.collections.find('issues', { order: '-started', limit: 20 }),
     ]);
+    // Who receives each list (ADR 0147): read in pages, as a list may be long.
+    const all = (await settingsOf(host)).lists;
+    const subscribed: Row[] = [];
+    for (let offset = 0; all.length && offset < confirmed.count; offset += 500) subscribed.push(...(await host.collections.find('subscribers', { where: { state: 'confirmed' }, order: 'id', limit: 500, offset })).rows);
     return {
       totals: [
         { label: 'Subscribed', value: confirmed.count },
@@ -315,10 +470,36 @@ export const actions = {
         { label: 'Left in this time', value: left.count },
       ],
       chart: null,
-      lists: [{ title: 'Sent to', rows: issues.rows.map((r) => ({ label: String(r.title), value: Number(r.sent) || 0 })) }],
+      lists: [
+        { title: 'Sent to', rows: issues.rows.map((r) => ({ label: String(r.title), value: Number(r.sent) || 0 })) },
+        ...(all.length ? [{ title: 'Subscribed, by list', rows: all.map((list) => ({ label: list, value: subscribed.filter((r) => receives(r, list, all)).length })) }] : []),
+      ],
     };
   },
 };
+
+/**
+ * The page where a subscriber chooses their lists (ADR 0147): what they
+ * receive, a button to join or leave each list, and one that leaves
+ * everything. Without lists, the confirmed page or the page that leaves.
+ */
+function manage(host: Host, input: Posted, row: Row, lists: string[], first: ReturnType<typeof text>[], title: string) {
+  void host;
+  const words = wordsFor(input.query?.l);
+  if (!lists.length) return { page: { title, blocks: [...first, button(words.backButton, '/')], ...(title === wordsFor(input.query?.l).changedTitle ? { posts: [{ label: words.leaveButton, values: { s: String(row.id), k: String(row.secret) } }] } : {}) } };
+  const mine = listsOf(row, lists);
+  const values = { s: String(row.id), k: String(row.secret) };
+  return {
+    page: {
+      title,
+      blocks: [...first, text(mine.length ? say(words.listsText, { lists: mine.join(', ') }) : words.listsNone), text(words.listsChoose)],
+      posts: [
+        ...lists.slice(0, 20).map((list) => (mine.includes(list) ? { label: say(words.leaveList, { list }), values: { ...values, do: `leave:${list}` } } : { label: say(words.joinList, { list }), values: { ...values, do: `join:${list}` } })),
+        { label: words.leaveAll, values: { ...values, do: 'all' } },
+      ],
+    },
+  };
+}
 
 /** A member's rows: signed up while signed in, or at the address of their account. */
 async function mineOf(host: Host, visitor: unknown): Promise<Row[]> {
