@@ -47,7 +47,7 @@ describe('the manifest', () => {
     expect(problems).toEqual([]);
     const m = pkg!.manifest;
     expect(m.types.map((t) => [t.trait, t.sells, t.fields.map((f) => f.key), t.page])).toEqual([['service', true, ['by', 'minutes', 'places', 'hours', 'every', 'ahead', 'notice', 'who', 'arrive', 'leave', 'coupons'], ['header', 'body', 'block:book']]]);
-    // A stay's day of leaving and a coupon only on the pages of services that take them; the people or rooms from the service (ADR 0147).
+    // A stay's day of leaving and a coupon only on the pages of services that take them; the people or rooms from the service (ADR 0148).
     expect(m.blocks.find((b) => b.name === 'book')!.fields.map((f) => [f.key, f.kind, f.required, f.when ?? null, f.from ?? null])).toEqual([
       ['date', 'date', true, null, null],
       ['time', 'time', false, { field: 'by', is: ['', 'time'] }, null],
