@@ -101,7 +101,7 @@ describe('a site with plans', () => {
     const go = async (method: string, path: string, fields?: Record<string, string>): Promise<Response> => {
       const cookie = [...cookies].map(([k, v]) => `${k}=${v}`).join('; ');
       const response = await runtime.fetch(
-        new Request(`https://example.com${path}`, { method, redirect: 'manual', headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, body: fields ? new URLSearchParams(fields).toString() : undefined }),
+        new Request(`https://example.com${path}`, { method, redirect: 'manual', headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://example.com' } : {}) }, body: fields ? new URLSearchParams(fields).toString() : undefined }),
       );
       for (const set of response.headers.getSetCookie()) {
         const [pair] = set.split(';');

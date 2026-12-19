@@ -23,6 +23,24 @@
  * Times are kept twice: `start` and `end` as the owner reads them, in the
  * time zone of the settings (the calendar draws them so), and `at`, the
  * moment in UTC, for the clock.
+ *
+ * Since 1.1.0 (ADR 0148):
+ *
+ * - A service may be **booked by the night** (a room): the block asks for the
+ *   day of arriving and of leaving, each night is a row of `nights` whose key
+ *   `<service>:<who>:<night>:<n>` is unique, all taken or none, and the order
+ *   counts the nights (`host.orders.make({ quantity })`).
+ * - A service may name **people or rooms**, one a line: each is its own
+ *   calendar, the visitor may choose one (the block's choice drawn from the
+ *   service, ADR 0148 d4), and otherwise the first free one is taken. The
+ *   calendar in the Shop shows one person's bookings, or everyone's.
+ * - A **coupon** typed in the block (where the service takes them) is given to
+ *   the order, which checks it.
+ * - The owner's **calendar feed** (iCal): an address with a secret, written in
+ *   Settings → Bookings by the clock, which a calendar app reads.
+ * - A visitor **cancels a paid booking** on its page within the owner's hours,
+ *   when the owner allows it and the way that paid gives money back by
+ *   itself: the whole order is given back (`host.orders.refund`).
  */
 type Host = import('@uhlaka/sdk').ExtensionHost;
 type Entry = import('@uhlaka/sdk').TraitEntry;
@@ -55,6 +73,23 @@ const WORDS = {
     goneText: 'There is no such booking.',
     paidLate: 'Paid after it was released, and its time was taken: book another time with the buyer, or refund the order.',
     none: 'You have no bookings yet.',
+    stayTitle: 'Your stay',
+    stayDays: 'Choose the day you arrive and the day you leave; you leave at least a day after you arrive.',
+    stayLong: 'A stay is at most {nights} nights here.',
+    stayFar: 'A stay can be booked up to {days} days ahead.',
+    staySoon: 'That day can no longer be booked.',
+    stayClosed: 'We are closed on {day}.',
+    stayTaken: 'There is no free place from {from} to {until}.',
+    stayOthers: 'Free stays of {nights} nights start on these days:',
+    stayNone: 'There is no free stay of {nights} nights in the next {days} days. Try fewer nights, or ask us.',
+    stayWhen: 'arrive {from}, leave {until} ({nights} nights)',
+    stayWhenOne: 'arrive {from}, leave {until} (1 night)',
+    stayButton: '{from} to {until}',
+    with: 'with {who}',
+    couponBad: 'The coupon could not be used: {why}. Book again without it, or with another.',
+    cancelPaidButton: 'Cancel it and get the money back',
+    cancelledPaidText: 'Your booking of {service}, {when}, is cancelled. The money goes back the way you paid.',
+    refundFailed: 'It could not be cancelled here, because the payment cannot be given back by itself: write to us.',
   },
   ro: {
     nowhere: 'Pagina aceasta nu este un serviciu care primește programări.',
@@ -82,6 +117,23 @@ const WORDS = {
     goneText: 'Nu există o astfel de programare.',
     paidLate: 'Plătită după ce a fost eliberată, iar ora ei a fost luată: stabiliți altă oră cu cumpărătorul sau rambursați comanda.',
     none: 'Nu ai încă nicio programare.',
+    stayTitle: 'Șederea ta',
+    stayDays: 'Alege ziua sosirii și ziua plecării; pleci la cel puțin o zi după ce sosești.',
+    stayLong: 'O ședere are aici cel mult {nights} nopți.',
+    stayFar: 'O ședere se poate rezerva cu cel mult {days} zile înainte.',
+    staySoon: 'Ziua aceasta nu mai poate fi rezervată.',
+    stayClosed: 'Suntem închiși pe {day}.',
+    stayTaken: 'Nu este niciun loc liber de pe {from} până pe {until}.',
+    stayOthers: 'Șederi libere de {nights} nopți încep în aceste zile:',
+    stayNone: 'Nu este nicio ședere liberă de {nights} nopți în următoarele {days} zile. Încearcă mai puține nopți sau scrie-ne.',
+    stayWhen: 'sosire {from}, plecare {until} ({nights} nopți)',
+    stayWhenOne: 'sosire {from}, plecare {until} (o noapte)',
+    stayButton: '{from} – {until}',
+    with: 'cu {who}',
+    couponBad: 'Cuponul nu a putut fi folosit: {why}. Rezervă din nou fără el sau cu altul.',
+    cancelPaidButton: 'Anulează și primește banii înapoi',
+    cancelledPaidText: 'Programarea ta la {service}, {when}, este anulată. Banii se întorc pe calea pe care ai plătit.',
+    refundFailed: 'Nu se poate anula de aici, pentru că plata nu se poate întoarce de la sine: scrie-ne.',
   },
 } as const;
 type Words = Record<keyof (typeof WORDS)['en'], string>;
@@ -209,11 +261,18 @@ const hhmm = (minutes: number): string => `${String(Math.floor(minutes / 60)).pa
 /** A day as a visitor reads it: `Saturday 12 December`. */
 const dayText = (day: string, language: unknown): string =>
   new Intl.DateTimeFormat(localeOf(language), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.parse(`${day}T00:00:00Z`));
-/** A booking's time as a visitor reads it: `Saturday 12 December, 10:00`. */
-const whenText = (start: unknown, language: unknown): string => {
+/** A booking's time as a visitor reads it: `Saturday 12 December, 10:00`, or a stay's days, and with whom. */
+const whenText = (start: unknown, language: unknown, row?: Row): string => {
   const s = String(start ?? '');
-  return s.length >= 16 ? `${dayText(s.slice(0, 10), language)}, ${s.slice(11, 16)}` : s;
+  const nights = Number(row?.nights) || 0;
+  const words = wordsFor(language);
+  const who = row && typeof row.who === 'string' && row.who ? ` (${say(words.with, { who: row.who })})` : '';
+  if (nights > 0) return `${stayText(s.slice(0, 10), String(row?.end ?? '').slice(0, 10), nights, language)}${who}`;
+  return s.length >= 16 ? `${dayText(s.slice(0, 10), language)}, ${s.slice(11, 16)}${who}` : s;
 };
+/** A stay as a visitor reads it: `arrive Saturday 19 December, leave Tuesday 22 December (3 nights)`. */
+const stayText = (from: string, until: string, nights: number, language: unknown): string =>
+  say(nights === 1 ? wordsFor(language).stayWhenOne : wordsFor(language).stayWhen, { from: dayText(from, language), until: dayText(until, language), nights });
 
 // Settings and services.
 
@@ -223,8 +282,12 @@ interface Settings {
   hold: number;
   cancel: boolean;
   cancelHours: number;
+  /** A visitor may cancel a paid booking, given back by the way that paid (ADR 0148 d3). */
+  cancelPaid: boolean;
   remind: boolean;
   remindHours: number;
+  /** The calendar feed's address, with its secret (ADR 0148); '' until the clock makes one. */
+  feed: string;
 }
 
 const bounded = (value: unknown, fallback: number, min: number, max: number): number => {
@@ -240,8 +303,10 @@ async function settingsOf(host: Host): Promise<Settings> {
     hold: bounded(row?.hold_minutes, 30, 5, 24 * 60),
     cancel: row?.cancel !== false,
     cancelHours: bounded(row?.cancel_hours, 24, 0, 24 * 30),
+    cancelPaid: row?.cancel_paid === true,
     remind: row?.remind !== false,
     remindHours: bounded(row?.remind_hours, 24, 1, 24 * 7),
+    feed: typeof row?.feed === 'string' ? row.feed.trim() : '',
   };
 }
 
@@ -256,22 +321,50 @@ export interface Service {
   week: Week;
   /** Paid through the shop. */
   paid: boolean;
+  /** Booked by the time (appointments) or by the night (a room, ADR 0148). */
+  by: 'time' | 'night';
+  /** People or rooms, each its own calendar; none, one calendar. */
+  people: string[];
+  /** A stay's hour of arriving and of leaving, in minutes from midnight. */
+  arrive: number;
+  leave: number;
+  /** Visitors may type a coupon in the block. */
+  coupons: boolean;
 }
+
+/** A field's lines, each once: the service's people or rooms. */
+export const linesOf = (value: unknown): string[] =>
+  typeof value === 'string' ? [...new Set(value.split(/\r?\n/).map((l) => l.trim().slice(0, 120)).filter(Boolean))].slice(0, 30) : [];
+
+/** `14:00` as minutes from midnight, or the fallback. */
+const hourOf = (value: unknown, fallback: number): number => {
+  const found = typeof value === 'string' ? /^\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s*$/.exec(value) : null;
+  return found ? Number(found[1]) * 60 + Number(found[2]) : fallback;
+};
 
 export function serviceOf(entry: Entry): Service {
   const f = entry.fields;
   const minutes = bounded(f.minutes, 60, 5, 24 * 60);
+  const by = f.by === 'night' ? 'night' : 'time';
   return {
     entry,
     minutes,
     places: bounded(f.places, 1, 1, 500),
     every: bounded(f.every, minutes, 5, 24 * 60),
-    ahead: bounded(f.ahead, 30, 1, 366),
-    notice: bounded(f.notice, 2, 0, 24 * 30),
+    ahead: bounded(f.ahead, by === 'night' ? 365 : 30, 1, 366),
+    notice: bounded(f.notice, by === 'night' ? 0 : 2, 0, 24 * 30),
     week: parseHours(f.hours).week,
     paid: typeof entry.price === 'number' && entry.price > 0,
+    by,
+    people: linesOf(f.who),
+    arrive: hourOf(f.arrive, 14 * 60),
+    leave: hourOf(f.leave, 11 * 60),
+    coupons: f.coupons === true,
   };
 }
+
+/** The most nights one stay takes. */
+export const NIGHTS_MAX = 60;
 
 const bare = (address: string): string => address.replace(/\/+$/, '') || '/';
 /** The service a page is: by its address, else by its last part (a page in another language has another address). */
@@ -284,28 +377,35 @@ function entryAt(page: unknown, entries: Entry[]): Entry | undefined {
 
 // Free times.
 
-/** The places taken at each start of a service on a day (`10:00` → 2), by bookings not cancelled. */
+/** The places taken at each start of a service on a day (`Ana|10:00` → 2), by bookings not cancelled, for each person ('' for none). */
 async function takenOn(host: Host, service: Service, day: string): Promise<Map<string, number>> {
   const { rows } = await host.collections.find('bookings', { where: { service: service.entry.slug, start: { gte: `${day}T00:00`, lte: `${day}T23:59` }, state: { ne: 'cancelled' } }, limit: 500 });
   const taken = new Map<string, number>();
   for (const row of rows) {
-    const time = String(row.start).slice(11, 16);
-    taken.set(time, (taken.get(time) ?? 0) + 1);
+    const key = `${typeof row.who === 'string' ? row.who : ''}|${String(row.start).slice(11, 16)}`;
+    taken.set(key, (taken.get(key) ?? 0) + 1);
   }
   return taken;
 }
 
-/** The times of a day that may still be booked, in order, by minutes from midnight. */
-export async function freeTimes(host: Host, service: Service, settings: Settings, day: string, now: number): Promise<number[]> {
+/** Whose calendars a booking may take: the one asked for, when it is one of the service's; else each in order; '' when the service names none. */
+const calendarsFor = (service: Service, asked: string): string[] => (!service.people.length ? [''] : service.people.includes(asked) ? [asked] : service.people);
+
+/**
+ * The times of a day that may still be booked, in order, by minutes from
+ * midnight: for one person, or for anyone of the service's when none is asked.
+ */
+export async function freeTimes(host: Host, service: Service, settings: Settings, day: string, now: number, who = ''): Promise<number[]> {
   if (settings.closed.has(day)) return [];
   const today = wallOf(now, settings.zone).slice(0, 10);
   if (day < today || day > dayAfter(today, service.ahead)) return [];
   const taken = await takenOn(host, service, day);
+  const calendars = calendarsFor(service, who);
   const out: number[] = [];
   for (const [from, to] of service.week[weekdayOf(day)] ?? []) {
     for (let t = from; t + service.minutes <= to; t += service.every) {
       if (momentOf(day, t, settings.zone) < now + service.notice * HOUR) continue;
-      if ((taken.get(hhmm(t)) ?? 0) >= service.places) continue;
+      if (!calendars.some((c) => (taken.get(`${c}|${hhmm(t)}`) ?? 0) < service.places)) continue;
       if (!out.includes(t)) out.push(t);
     }
   }
@@ -317,16 +417,17 @@ export async function freeTimes(host: Host, service: Service, settings: Settings
  * unique, so that two people booking at once never both take the last one.
  * Null when every seat is taken.
  */
-async function takeSeat(host: Host, service: Service, start: string, row: Row): Promise<Row | null> {
+async function takeSeat(host: Host, service: Service, start: string, row: Row, who = ''): Promise<Row | null> {
   for (let n = 1; n <= service.places; n++) {
-    const key = `${service.entry.slug}:${start}:${n}`;
+    // A person's or a room's own seats (ADR 0148); a service with none keeps the keys of 1.0.0.
+    const key = who ? `${service.entry.slug}:${who}:${start}:${n}` : `${service.entry.slug}:${start}:${n}`;
     try {
       return await host.collections.insert('bookings', { ...row, key });
     } catch {
       // A booking the owner cancelled in the calendar still holds its key: given back, and tried again.
       const [held] = (await host.collections.find('bookings', { where: { key }, limit: 1 })).rows;
       if (held?.state !== 'cancelled') continue;
-      await host.collections.update('bookings', String(held.id), freed(held));
+      await release(host, held);
       try {
         return await host.collections.insert('bookings', { ...row, key });
       } catch {
@@ -338,7 +439,75 @@ async function takeSeat(host: Host, service: Service, start: string, row: Row): 
 }
 
 /** A booking cancelled gives its seat back: its key no longer names it. */
-const freed = (row: Row): Row => ({ state: 'cancelled', key: `${String(row.key)}:x:${String(row.id)}` });
+const freed = (row: Row): Row => ({ state: 'cancelled', key: String(row.key).endsWith(`:x:${String(row.id)}`) ? String(row.key) : `${String(row.key)}:x:${String(row.id)}` });
+
+/** Cancels a booking and gives back what it held: its seat, and a stay's nights. */
+async function release(host: Host, row: Row): Promise<void> {
+  await host.collections.update('bookings', String(row.id), freed(row));
+  if (Number(row.nights) > 0) await giveNightsBack(host, String(row.id));
+}
+
+// Stays by the night (ADR 0148).
+
+/** The nights of a stay: each day from the one it arrives to the one before it leaves. */
+const nightsOf = (from: string, until: string): string[] => {
+  const out: string[] = [];
+  for (let d = from; d < until && out.length <= NIGHTS_MAX; d = dayAfter(d)) out.push(d);
+  return out;
+};
+
+async function giveNightsBack(host: Host, booking: string): Promise<void> {
+  for (;;) {
+    const { rows } = await host.collections.find('nights', { where: { booking }, limit: 200 });
+    if (!rows.length) return;
+    for (const r of rows) await host.collections.delete('nights', String(r.id));
+  }
+}
+
+/** How many places each night of a room is taken, by night. */
+async function nightsTaken(host: Host, service: Service, who: string, nights: string[]): Promise<Map<string, number>> {
+  const taken = new Map<string, number>();
+  if (!nights.length) return taken;
+  const { rows, count } = await host.collections.find('nights', { where: { service: service.entry.slug, who, night: { gte: nights[0], lte: nights.at(-1) } }, limit: 500 });
+  if (count <= rows.length) {
+    for (const r of rows) taken.set(String(r.night), (taken.get(String(r.night)) ?? 0) + 1);
+    return taken;
+  }
+  // More than one read holds: each night counted on its own.
+  for (const night of nights) taken.set(night, (await host.collections.find('nights', { where: { service: service.entry.slug, who, night }, limit: 0 })).count);
+  return taken;
+}
+
+/** Whether a stay is free in a room, by what is taken: every night has a place left, and no night is a day closed. */
+async function stayFree(host: Host, service: Service, settings: Settings, who: string, nights: string[]): Promise<boolean> {
+  if (nights.some((n) => settings.closed.has(n))) return false;
+  const taken = await nightsTaken(host, service, who, nights);
+  return nights.every((n) => (taken.get(n) ?? 0) < service.places);
+}
+
+/**
+ * Takes every night of a stay for a booking, or none: each night's place is a
+ * row whose key is unique, so two people never take the last room; one night
+ * taken meanwhile gives back those already taken.
+ */
+async function takeNights(host: Host, service: Service, who: string, nights: string[], booking: string): Promise<boolean> {
+  for (const night of nights) {
+    let taken = false;
+    for (let n = 1; n <= service.places && !taken; n++) {
+      try {
+        await host.collections.insert('nights', { key: `${service.entry.slug}:${who}:${night}:${n}`, booking, service: service.entry.slug, who, night });
+        taken = true;
+      } catch {
+        // That place is taken: the next.
+      }
+    }
+    if (!taken) {
+      await giveNightsBack(host, booking);
+      return false;
+    }
+  }
+  return true;
+}
 
 const secretOf = (): string => {
   const bytes = new Uint8Array(18);
@@ -375,6 +544,247 @@ interface Asked {
   language?: unknown;
 }
 
+/** What an order of a booking is made with. */
+interface ToOrder {
+  when: string;
+  quantity: number;
+  coupon: string;
+  name: string;
+  email: string;
+  phone: string;
+  visitor?: string;
+  language?: string;
+}
+
+/**
+ * A paid booking held: an order of the service, with its time under its name
+ * and the nights it counts, waiting for the buyer to pay (ADR 0114 d2, ADR
+ * 0148 d1). A coupon the order refuses gives the place back at once, and the
+ * visitor is told why.
+ */
+async function toOrder(host: Host, service: Service, taken: Row, o: ToOrder): Promise<unknown> {
+  const entry = service.entry;
+  const words = wordsFor(o.language);
+  let made: Awaited<ReturnType<Host['orders']['make']>>;
+  try {
+    made = await host.orders.make({
+      product: `${entry.type}/${entry.slug}`,
+      detail: o.when.slice(0, 120),
+      name: o.name,
+      email: o.email,
+      phone: o.phone,
+      ...(o.quantity > 1 ? { quantity: o.quantity } : {}),
+      ...(o.coupon ? { coupon: o.coupon } : {}),
+      ...(o.visitor ? { visitor: o.visitor } : {}),
+      ...(o.language ? { language: o.language } : {}),
+    });
+  } catch (error) {
+    const said = error instanceof Error ? error.message : String(error);
+    if (!said.startsWith('coupon:')) throw error;
+    await release(host, taken);
+    return { page: { title: entry.title, blocks: [text(say(words.couponBad, { why: said.slice(7).trim() })), button(words.backButton, entry.address)] } };
+  }
+  await host.collections.update('bookings', String(taken.id), { order: String(made.id) });
+  let to = made.link;
+  try {
+    const u = new URL(made.link);
+    to = `${u.pathname}${u.search}`;
+  } catch {
+    // Already an address of the site.
+  }
+  return { status: 303, headers: { location: to } };
+}
+
+/**
+ * A stay by the night (ADR 0148): the day of arriving and of leaving, every
+ * night taken in one of the rooms asked for, or none. Not free, the visitor
+ * is offered the next days a stay of as many nights starts on, as buttons.
+ */
+async function stay(input: Posted & { now?: number }, host: Host, service: Service): Promise<unknown> {
+  const entry = service.entry;
+  const language = input.query?.l;
+  const words = wordsFor(language);
+  const settings = await settingsOf(host);
+  const now = typeof input.now === 'number' ? input.now : Date.now();
+  const f = input.fields ?? {};
+  const name = String(f.name ?? '').trim();
+  const email = String(f.email ?? '').trim().toLowerCase();
+  const phone = String(f.phone ?? '').trim();
+  const asked = typeof f.who === 'string' && service.people.includes(f.who.trim()) ? f.who.trim() : '';
+  const coupon = service.paid && service.coupons && typeof f.coupon === 'string' ? f.coupon.trim().slice(0, 40) : '';
+  const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+  const from = isDay(f.date) ? f.date : '';
+  const until = isDay(f.until) ? f.until : '';
+  const back = (blocks: Row[]) => ({ page: { title: words.stayTitle, blocks: [...blocks, button(words.backButton, entry.address)] } });
+  if (!from || !until || until <= from) return back([text(words.stayDays)]);
+  const nights = nightsOf(from, until);
+  if (nights.length > NIGHTS_MAX) return back([text(say(words.stayLong, { nights: NIGHTS_MAX }))]);
+  const today = wallOf(now, settings.zone).slice(0, 10);
+  if (from > dayAfter(today, service.ahead)) return back([text(say(words.stayFar, { days: service.ahead }))]);
+  const at = momentOf(from, service.arrive, settings.zone);
+  if (from < today || at < now + service.notice * HOUR) return back([text(words.staySoon)]);
+  const closed = nights.find((n) => settings.closed.has(n));
+
+  // The first room asked for with every night free; taken meanwhile, the next.
+  const endsAt = momentOf(until, service.leave, settings.zone);
+  const row: Row = {
+    label: `${entry.title} · ${name}`,
+    start: `${from}T${hhmm(service.arrive)}`,
+    end: `${until}T${hhmm(service.leave)}`,
+    at,
+    ends_at: endsAt,
+    service: entry.slug,
+    title: entry.title,
+    who: '',
+    nights: nights.length,
+    name,
+    email,
+    phone,
+    visitor: input.visitor?.id ?? '',
+    state: service.paid ? 'held' : 'confirmed',
+    order: '',
+    held: service.paid ? now + settings.hold * MINUTE : 0,
+    secret: secretOf(),
+    reminded: at - now <= settings.remindHours * HOUR,
+    note: '',
+    made: wallOf(now, settings.zone),
+  };
+  let taken: Row | null = null;
+  if (!closed) {
+    for (const who of calendarsFor(service, asked)) {
+      if (!(await stayFree(host, service, settings, who, nights))) continue;
+      const kept = await host.collections.insert('bookings', { ...row, who, label: who ? `${entry.title} · ${who} · ${name}` : row.label, key: `${entry.slug}:${who}:stay:${String(row.secret).slice(0, 12)}` });
+      if (await takeNights(host, service, who, nights, String(kept.id))) {
+        taken = kept;
+        break;
+      }
+      await host.collections.delete('bookings', String(kept.id));
+    }
+  }
+  if (!taken) {
+    // The next days a stay of as many nights starts on, in any room asked for.
+    const notes = [closed ? say(words.stayClosed, { day: dayText(closed, language) }) : say(words.stayTaken, { from: dayText(from, language), until: dayText(until, language) })];
+    const starts: string[] = [];
+    // At most two months of days looked at, so a full season answers quickly.
+    const first = dayAfter(from < today ? today : from, from < today ? 0 : 1);
+    const last = [dayAfter(today, service.ahead), dayAfter(first, 62)].sort()[0]!;
+    for (let d = first; d <= last && starts.length < 12; d = dayAfter(d)) {
+      const these = nightsOf(d, dayAfter(d, nights.length));
+      for (const who of calendarsFor(service, asked)) {
+        if (await stayFree(host, service, settings, who, these)) {
+          starts.push(d);
+          break;
+        }
+      }
+    }
+    if (!starts.length) return back([...notes.map(text), text(say(words.stayNone, { nights: nights.length, days: Math.min(service.ahead, 62) }))]);
+    notes.push(say(words.stayOthers, { nights: nights.length }));
+    const values = { block: 'book', back: entry.address, name, email, phone, ...(asked ? { who: asked } : {}), ...(coupon ? { coupon } : {}) };
+    return {
+      page: {
+        title: words.stayTitle,
+        blocks: notes.map(text),
+        posts: starts.map((d) => {
+          const leave = dayAfter(d, nights.length);
+          return { label: say(words.stayButton, { from: dayText(d, language), until: dayText(leave, language) }), values: { ...values, date: d, until: leave } };
+        }),
+      },
+    };
+  }
+  const when = whenText(taken.start, language, taken);
+  if (!service.paid) {
+    await tell(host, taken, 'booked', pageOf(taken, language));
+    return { page: { title: words.bookedTitle, blocks: [text(say(words.bookedText, { service: entry.title, when, email })), button(words.backButton, entry.address)] } };
+  }
+  return toOrder(host, service, taken, { when, quantity: nights.length, coupon, name, email, phone, visitor: input.visitor?.id, language });
+}
+
+/**
+ * A booking released (not paid in time, or cancelled while its refund was
+ * tried) takes its place again when it is still free: a new row holds it and
+ * the released one is left out of the way. Null when it is taken.
+ */
+async function retake(host: Host, row: Row, entry: Entry | undefined): Promise<Row | null> {
+  if (!entry) return null;
+  const service = serviceOf(entry);
+  const { id: _id, key: _key, ...kept } = row;
+  const again: Row = { ...kept, state: 'confirmed', held: 0, note: '' };
+  const who = typeof row.who === 'string' ? row.who : '';
+  let seat: Row | null = null;
+  if (Number(row.nights) > 0) {
+    const nights = nightsOf(String(row.start).slice(0, 10), String(row.end).slice(0, 10));
+    const made = await host.collections.insert('bookings', { ...again, key: `${String(row.service)}:${who}:stay:${secretOf().slice(0, 12)}` });
+    if (await takeNights(host, service, who, nights, String(made.id))) seat = made;
+    else await host.collections.delete('bookings', String(made.id));
+  } else seat = await takeSeat(host, service, String(row.start), again, who);
+  if (seat) await host.collections.delete('bookings', String(row.id));
+  return seat;
+}
+
+// The owner's calendar feed (ADR 0148).
+
+/** The secret of the feed's address. */
+const feedKeyOf = (feed: string): string => /[?&]k=([A-Za-z0-9_-]{16,})/.exec(feed)?.[1] ?? '';
+
+/** Writes the feed's address in the settings when it has none: the owner clears it to make a new one, and the old stops. */
+async function feedAddress(host: Host, settings: Settings): Promise<void> {
+  if (feedKeyOf(settings.feed)) return;
+  const site = await host.site();
+  let origin = '';
+  try {
+    origin = new URL(site.url).origin;
+  } catch {
+    return;
+  }
+  const feed = `${origin}/_/x/bookings/calendar?k=${secretOf()}`;
+  const [row] = await host.collections.list('settings');
+  if (row) await host.collections.update('settings', String(row.id), { feed });
+  else await host.collections.insert('settings', { zone: settings.zone, closed: '', hold_minutes: settings.hold, cancel: settings.cancel, cancel_hours: settings.cancelHours, cancel_paid: settings.cancelPaid, remind: settings.remind, remind_hours: settings.remindHours, feed });
+}
+
+/** A text of an event, as iCal writes one: `\`, `;`, `,` and new lines escaped. */
+const icalText = (value: unknown): string => String(value ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+/** A moment in UTC, as iCal writes one: `20261212T080000Z`. */
+const icalTime = (at: number): string => new Date(at).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+/** Lines of at most 75 octets, folded as RFC 5545 says. */
+const fold = (line: string): string => {
+  const bytes = new TextEncoder().encode(line);
+  if (bytes.length <= 75) return line;
+  const out: string[] = [];
+  let part = '';
+  for (const ch of line) {
+    if (new TextEncoder().encode(part + ch).length > (out.length ? 74 : 75)) {
+      out.push(part);
+      part = '';
+    }
+    part += ch;
+  }
+  out.push(part);
+  return out.join('\r\n ');
+};
+
+export function icalOf(rows: Row[], settings: Settings, site: string, domain: string, now: number): string {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Uhlaka//Bookings 1.1//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${icalText(`${site} · Bookings`)}`];
+  for (const row of rows) {
+    const at = Number(row.at);
+    const ends = Number(row.ends_at) || momentOf(String(row.end).slice(0, 10), minutesOf(String(row.end).slice(11, 16) || '00:00'), settings.zone);
+    const who = typeof row.who === 'string' && row.who ? ` · ${row.who}` : '';
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${icalText(`${String(row.id)}@${domain}`)}`,
+      `DTSTAMP:${icalTime(now)}`,
+      `DTSTART:${icalTime(at)}`,
+      `DTEND:${icalTime(ends > at ? ends : at + HOUR)}`,
+      `SUMMARY:${icalText(`${String(row.title)}${who} · ${String(row.name)}`)}`,
+      `DESCRIPTION:${icalText([String(row.name), String(row.email), String(row.phone), row.state === 'held' ? 'Waiting for its payment' : '', row.order ? `Order ${String(row.order)}` : ''].filter(Boolean).join('\n'))}`,
+      `STATUS:${row.state === 'held' ? 'TENTATIVE' : 'CONFIRMED'}`,
+      'END:VEVENT',
+    );
+  }
+  lines.push('END:VCALENDAR');
+  return `${lines.map(fold).join('\r\n')}\r\n`;
+}
+
 export const actions = {
   /**
    * The block "Book", posted from a service's page: a time that is free is
@@ -387,6 +797,7 @@ export const actions = {
     const entry = entryAt(input.page, await host.entries('service'));
     if (!entry) return { page: { title: words.nowhere, blocks: [text(words.nowhere), button(words.backButton, '/')] } };
     const service = serviceOf(entry);
+    if (service.by === 'night') return stay(input, host, service);
     if (!service.week.some((d) => d.length)) return { page: { title: entry.title, blocks: [text(words.noHours), button(words.backButton, entry.address)] } };
     const settings = await settingsOf(host);
     const now = typeof input.now === 'number' ? input.now : Date.now();
@@ -394,31 +805,34 @@ export const actions = {
     const name = String(f.name ?? '').trim();
     const email = String(f.email ?? '').trim().toLowerCase();
     const phone = String(f.phone ?? '').trim();
+    // The person or room asked for (ADR 0148): one of the service's, else whoever is free.
+    const asked = typeof f.who === 'string' && service.people.includes(f.who.trim()) ? f.who.trim() : '';
+    const coupon = service.paid && service.coupons && typeof f.coupon === 'string' ? f.coupon.trim().slice(0, 40) : '';
     let day = typeof f.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.date) ? f.date : wallOf(now, settings.zone).slice(0, 10);
     const time = typeof f.time === 'string' && /^\d{2}:\d{2}$/.test(f.time) ? f.time : '';
-    let free = await freeTimes(host, service, settings, day, now);
+    let free = await freeTimes(host, service, settings, day, now, asked);
 
     if (!time || !free.includes(minutesOf(time))) {
       // The free times of the day asked, or of the next day that has some.
       const notes: string[] = [];
       if (time) notes.push(say(words.takenText, { time, day: dayText(day, language) }));
       if (!free.length) {
-        const asked = day;
+        const first = day;
         const today = wallOf(now, settings.zone).slice(0, 10);
         let next = '';
-        for (let d = asked < today ? today : dayAfter(asked); d <= dayAfter(today, service.ahead); d = dayAfter(d)) {
-          if ((await freeTimes(host, service, settings, d, now)).length) {
+        for (let d = first < today ? today : dayAfter(first); d <= dayAfter(today, service.ahead); d = dayAfter(d)) {
+          if ((await freeTimes(host, service, settings, d, now, asked)).length) {
             next = d;
             break;
           }
         }
         if (!next) return { page: { title: entry.title, blocks: [...notes.map(text), text(say(words.noneAtAll, { days: service.ahead })), button(words.backButton, entry.address)] } };
-        notes.push(say(words.nextText, { day: dayText(asked, language), next: dayText(next, language) }));
+        notes.push(say(words.nextText, { day: dayText(first, language), next: dayText(next, language) }));
         day = next;
-        free = await freeTimes(host, service, settings, day, now);
+        free = await freeTimes(host, service, settings, day, now, asked);
       }
       notes.push(say(service.paid ? words.freePaidText : words.freeText, { name }));
-      const values = { block: 'book', back: entry.address, date: day, name, email, phone };
+      const values = { block: 'book', back: entry.address, date: day, name, email, phone, ...(asked ? { who: asked } : {}), ...(coupon ? { coupon } : {}) };
       return {
         page: {
           title: say(words.freeTitle, { day: dayText(day, language) }),
@@ -437,8 +851,11 @@ export const actions = {
       start,
       end,
       at,
+      ends_at: at + service.minutes * MINUTE,
       service: entry.slug,
       title: entry.title,
+      who: '',
+      nights: 0,
       name,
       email,
       phone,
@@ -452,30 +869,27 @@ export const actions = {
       note: '',
       made: wallOf(now, settings.zone),
     };
-    const taken = await takeSeat(host, service, start, row);
+    // The first of the calendars asked for with a seat left at that time.
+    let taken: Row | null = null;
+    for (const who of calendarsFor(service, asked)) {
+      taken = await takeSeat(host, service, start, { ...row, who, label: who ? `${entry.title} · ${who} · ${name}` : row.label }, who);
+      if (taken) break;
+    }
     // Taken meanwhile: the free times that are left.
     if (!taken) return actions.book({ ...input, fields: { ...f, time: '' } }, host);
-    const when = whenText(start, language);
+    const when = whenText(start, language, taken);
     if (!service.paid) {
       await tell(host, taken, 'booked', pageOf(taken, language));
       return { page: { title: words.bookedTitle, blocks: [text(say(words.bookedText, { service: entry.title, when, email })), button(words.backButton, entry.address)] } };
     }
-    // Paid: an order of the service, with its time under its name, waiting for the buyer to pay (ADR 0114 d2).
-    const made = await host.orders.make({ product: `${entry.type}/${entry.slug}`, detail: when, name, email, phone, ...(input.visitor?.id ? { visitor: input.visitor.id } : {}), ...(language ? { language } : {}) });
-    await host.collections.update('bookings', String(taken.id), { order: String(made.id) });
-    let to = made.link;
-    try {
-      const u = new URL(made.link);
-      to = `${u.pathname}${u.search}`;
-    } catch {
-      // Already an address of the site.
-    }
-    return { status: 303, headers: { location: to } };
+    return toOrder(host, service, taken, { when, quantity: 1, coupon, name, email, phone, visitor: input.visitor?.id, language });
   },
 
   /**
    * The booking's page (GET): when it is, and a button that cancels it while
    * it may be (POST). Found by its id and its secret, never by either alone.
+   * A paid one is cancelled by the visitor only when the owner allows it and
+   * the way that paid gives the money back by itself (ADR 0148 d3).
    */
   async cancel(input: Posted & { now?: number }, host: Host) {
     const posted = input.method === 'POST' ? new URLSearchParams(input.body ?? '') : null;
@@ -489,19 +903,36 @@ export const actions = {
     const now = typeof input.now === 'number' ? input.now : Date.now();
     const service = (await host.entries('service').catch(() => [] as Entry[])).find((e) => e.slug === row.service);
     const back = service?.address ?? '/';
-    const when = whenText(row.start, language);
-    // A visitor cancels a free booking themselves, up to the hours set; a paid one is the owner's, by a refund.
-    const may = row.state === 'confirmed' && !row.order && settings.cancel && Number(row.at) - now >= settings.cancelHours * HOUR;
-    if (posted && may) {
-      await host.collections.update('bookings', String(row.id), freed(row));
+    const when = whenText(row.start, language, row);
+    const inTime = row.state === 'confirmed' && Number(row.at) - now >= settings.cancelHours * HOUR;
+    // A free booking: the visitor's, up to the hours set. A paid one: when the owner allows it and its payment comes back by itself.
+    const paidOrder = row.order ? String(row.order) : '';
+    const mayFree = inTime && !paidOrder && settings.cancel;
+    const mayPaid = inTime && !!paidOrder && settings.cancelPaid && (await host.orders.get(paidOrder).catch(() => null))?.refundable === true;
+    if (posted && mayFree) {
+      await release(host, row);
       await tell(host, row, 'cancelled', back);
       return { page: { title: words.cancelledTitle, blocks: [text(say(words.cancelledText, { service: String(row.title), when })), button(words.backButton, back)] } };
     }
+    if (posted && mayPaid) {
+      // Released first, so the refund's own notice finds it cancelled and says nothing twice.
+      await release(host, row);
+      try {
+        await host.orders.refund(paidOrder, 'Cancelled by the visitor on the booking’s page');
+      } catch {
+        // Not given back: the booking stands, and the visitor is told to write.
+        await retake(host, row, service);
+        return { page: { title: words.pageTitle, blocks: [text(say(words.pageText, { service: String(row.title), when, name: String(row.name) })), text(words.refundFailed), button(words.backButton, back)] } };
+      }
+      await tell(host, row, 'cancelled', back);
+      return { page: { title: words.cancelledTitle, blocks: [text(say(words.cancelledPaidText, { service: String(row.title), when })), button(words.backButton, back)] } };
+    }
+    const may = mayFree || mayPaid;
     const state = row.state === 'held' ? words.stateHeld : row.state === 'cancelled' ? words.stateCancelled : words.stateConfirmed;
     const blocks: Row[] = [text(say(words.pageText, { service: String(row.title), when, name: String(row.name) })), text(state)];
     if (row.state === 'confirmed' && !may) blocks.push(text(words.cancelLate));
     blocks.push(button(words.backButton, back));
-    return { page: { title: words.pageTitle, blocks, ...(may ? { posts: [{ label: words.cancelButton, values: { b: String(row.id), s: secret } }] } : {}) } };
+    return { page: { title: words.pageTitle, blocks, ...(may ? { posts: [{ label: mayPaid ? words.cancelPaidButton : words.cancelButton, values: { b: String(row.id), s: secret } }] } : {}) } };
   },
 
   /**
@@ -521,14 +952,11 @@ export const actions = {
         continue;
       }
       const entry = (await host.entries('service')).find((e) => e.slug === row.service);
-      const { id: _id, key: _key, ...kept } = row;
-      const seat = entry ? await takeSeat(host, serviceOf(entry), String(row.start), { ...kept, state: 'confirmed', held: 0, note: '' }) : null;
+      const seat = await retake(host, row, entry);
       if (!seat) {
         await host.collections.update('bookings', String(row.id), { note: wordsFor('en').paidLate });
         continue;
       }
-      // The new row holds the seat; the released one is left out of the way.
-      await host.collections.delete('bookings', String(row.id));
       await tell(host, seat, 'booked', pageOf(seat));
     }
   },
@@ -540,23 +968,51 @@ export const actions = {
     const { rows } = await host.collections.find('bookings', { where: { order: id, state: { ne: 'cancelled' } }, limit: 10 });
     const services = await host.entries('service').catch(() => [] as Entry[]);
     for (const row of rows) {
-      await host.collections.update('bookings', String(row.id), freed(row));
+      await release(host, row);
       await tell(host, row, 'cancelled', services.find((e) => e.slug === row.service)?.address ?? '/');
     }
   },
 
-  /** Every five minutes: a booking held longer than its payment may wait is released; a reminder before one that is soon. */
+  /**
+   * Every five minutes: a booking held longer than its payment may wait is
+   * released; a reminder before one that is soon; and the calendar feed's
+   * address written in the settings when it has none (ADR 0148).
+   */
   async tick(input: { now?: unknown; at?: unknown }, host: Host) {
     const now = typeof input.now === 'number' ? input.now : typeof input.at === 'string' && !Number.isNaN(Date.parse(input.at)) ? Date.parse(input.at) : Date.now();
     const settings = await settingsOf(host);
+    await feedAddress(host, settings).catch(() => {});
     const late = await host.collections.find('bookings', { where: { state: 'held', held: { lte: now } }, order: 'held', limit: AT_ONCE });
-    for (const row of late.rows) await host.collections.update('bookings', String(row.id), freed(row));
+    for (const row of late.rows) await release(host, row);
     if (!settings.remind) return;
     const soon = await host.collections.find('bookings', { where: { state: 'confirmed', reminded: false, at: { gt: now, lte: now + settings.remindHours * HOUR } }, order: 'at', limit: AT_ONCE });
     for (const row of soon.rows) {
       await host.collections.update('bookings', String(row.id), { reminded: true });
       await tell(host, row, 'reminder', pageOf(row));
     }
+  },
+
+  /**
+   * The owner's calendar feed (iCal, RFC 5545), at the address Settings →
+   * Bookings shows: every booking not cancelled from a month ago on, each an
+   * event in UTC with the service, the person or room, who booked and how to
+   * reach them. Found only by its secret; a wrong one finds nothing.
+   */
+  async calendar(input: Posted & { now?: number }, host: Host) {
+    const settings = await settingsOf(host);
+    const asked = input.query?.k ?? '';
+    const key = feedKeyOf(settings.feed);
+    if (!key || !asked || asked !== key) return { status: 404, body: 'not found\n' };
+    const now = typeof input.now === 'number' ? input.now : Date.now();
+    const { rows } = await host.collections.find('bookings', { where: { state: { ne: 'cancelled' }, at: { gte: now - 31 * DAY } }, order: 'at', limit: 500 });
+    const site = await host.site().catch(() => ({ name: 'Bookings', url: '' }));
+    let domain = 'uhlaka';
+    try {
+      domain = new URL(site.url).hostname || domain;
+    } catch {
+      // No address set.
+    }
+    return { status: 200, headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store' }, body: icalOf(rows, settings, site.name, domain, now) };
   },
 
   /** A visitor who removed their account (ADR 0064 d6): nothing of theirs is kept, nor their address. */
@@ -569,6 +1025,7 @@ export const actions = {
       if (!rows.length) break;
       for (const row of rows) {
         addresses.add(String(row.email));
+        if (Number(row.nights) > 0) await giveNightsBack(host, String(row.id));
         await host.collections.delete('bookings', String(row.id));
       }
     }
@@ -584,7 +1041,7 @@ export const actions = {
     const services = await host.entries('service');
     const state = (row: Row) => (row.state === 'held' ? words.stateHeld : row.state === 'cancelled' ? words.stateCancelled : words.stateConfirmed);
     return {
-      rows: rows.map((row) => ({ title: `${String(row.title)}, ${whenText(row.start, input.language)}`, state: state(row), progress: null, href: services.find((e) => e.slug === row.service)?.address ?? '' })),
+      rows: rows.map((row) => ({ title: `${String(row.title)}, ${whenText(row.start, input.language, row)}`, state: state(row), progress: null, href: services.find((e) => e.slug === row.service)?.address ?? '' })),
       empty: words.none,
     };
   },
@@ -604,7 +1061,7 @@ export const actions = {
     const visitor = typeof input.visitor === 'string' ? input.visitor : '';
     if (!visitor) return {};
     const { rows } = await host.collections.find('bookings', { where: { visitor }, limit: 500 });
-    return { bookings: rows.map((r) => ({ service: r.title, starts: r.start, ends: r.end, name: r.name, email: r.email, phone: r.phone, state: r.state, order: r.order })) };
+    return { bookings: rows.map((r) => ({ service: r.title, ...(r.who ? { with: r.who } : {}), ...(Number(r.nights) > 0 ? { nights: Number(r.nights) } : {}), starts: r.start, ends: r.end, name: r.name, email: r.email, phone: r.phone, state: r.state, order: r.order })) };
   },
 
   /** The tab Bookings of Statistics: those to come, and those made and cancelled in the time asked, by service. */

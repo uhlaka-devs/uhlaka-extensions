@@ -46,14 +46,19 @@ describe('the manifest', () => {
     const { pkg, problems } = parseExtension({ format: EXTENSION_FORMAT, manifest, code: 'export const actions = {};' });
     expect(problems).toEqual([]);
     const m = pkg!.manifest;
-    expect(m.types.map((t) => [t.trait, t.sells, t.fields.map((f) => f.key), t.page])).toEqual([['service', true, ['minutes', 'places', 'hours', 'every', 'ahead', 'notice'], ['header', 'body', 'block:book']]]);
-    expect(m.blocks.find((b) => b.name === 'book')!.fields.map((f) => [f.key, f.kind, f.required])).toEqual([
-      ['date', 'date', true],
-      ['time', 'time', false],
-      ['name', 'text', true],
-      ['email', 'email', true],
-      ['phone', 'phone', true],
+    expect(m.types.map((t) => [t.trait, t.sells, t.fields.map((f) => f.key), t.page])).toEqual([['service', true, ['by', 'minutes', 'places', 'hours', 'every', 'ahead', 'notice', 'who', 'arrive', 'leave', 'coupons'], ['header', 'body', 'block:book']]]);
+    // A stay's day of leaving and a coupon only on the pages of services that take them; the people or rooms from the service (ADR 0148).
+    expect(m.blocks.find((b) => b.name === 'book')!.fields.map((f) => [f.key, f.kind, f.required, f.when ?? null, f.from ?? null])).toEqual([
+      ['date', 'date', true, null, null],
+      ['time', 'time', false, { field: 'by', is: ['', 'time'] }, null],
+      ['until', 'date', true, { field: 'by', is: ['night'] }, null],
+      ['who', 'select', false, null, 'who'],
+      ['name', 'text', true, null, null],
+      ['email', 'email', true, null, null],
+      ['phone', 'phone', true, null, null],
+      ['coupon', 'text', false, { field: 'coupons', is: ['true'] }, null],
     ]);
+    expect(m.views.find((v) => v.id === 'bookings.calendar')).toMatchObject({ until: 'end', by: 'who' });
     expect(m.views.map((v) => [v.id, v.place, v.type])).toEqual([
       ['bookings.calendar', 'shop', 'calendar'],
       ['bookings.settings', 'settings', 'form'],
@@ -61,7 +66,7 @@ describe('the manifest', () => {
       ['bookings.order', 'orders', 'list'],
     ]);
     expect(m.jobs).toEqual([{ action: 'tick', everyMinutes: 5 }]);
-    expect(extensionAsks(m)).toMatchObject({ types: ['Services'], routes: ['/_/x/bookings/book', '/_/x/bookings/cancel'] });
+    expect(extensionAsks(m)).toMatchObject({ types: ['Services'], routes: ['/_/x/bookings/book', '/_/x/bookings/cancel', '/_/x/bookings/calendar'] });
   });
 });
 
@@ -154,4 +159,79 @@ describe('a site with services', () => {
       editor.stop();
     }
   });
+
+  test('a room by the night: the block asks for the day of leaving and the room, the order counts the nights, the owner’s feed lists it', async () => {
+    const store = await Store.open(join(dir, 'inn.db'));
+    await store.setSiteStyle(plain);
+    await store.publishSiteStyle();
+    await store.setSite({ name: 'Inn', url: 'https://example.com', language: 'en', languages: [] });
+    await store.savePage({ slug: '', title: 'Home', blocks: [] });
+    await store.publish('');
+    const editor = await startEditor(store, { listen: false, log: () => {}, from: 'site@example.com' });
+    const call = async (method: string, path: string, body?: unknown) => {
+      const response = await editor.fetch(new Request(`http://127.0.0.1:4321${path}`, { method, headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }));
+      return { status: response.status, body: (await response.json().catch(() => ({}))) as Record<string, unknown> };
+    };
+    expect((await call('PUT', '/api/shop', { on: true, terms: '/terms/', shipping: [{ id: 'm1', name: 'Courier', price: '0' }], transfer: { on: true, holder: 'Inn SRL', iban: 'ro49 aaaa 1b31 0075 9384 0000', bank: 'Banca' } })).status).toBe(200);
+    expect((await call('PUT', '/api/shop/coupons', { code: 'WINTER', kind: 'percent', value: '10' })).status).toBe(200);
+    const { file } = await packExtension('bookings', dir);
+    const pkg = await Bun.file(file).text();
+    const host = extensionHost(store, { log: () => {} });
+    await host.install(pkg, (await host.offer(pkg)).sha256);
+    await host.enable('bookings', true, { service: { name: 'Rooms', singular: 'Room' } });
+    await store.saveExtensionRow('bookings', 'settings', { zone: 'UTC', closed: '', hold_minutes: 30, cancel: true, cancel_hours: 24, remind: true, remind_hours: 24 });
+    const rooms = (await store.site()).types.find((t) => t.trait === 'bookings/service')!;
+    const bookId = (await store.publishedTemplate(rooms.id))!.find((b) => b.type === 'extension')!.id;
+    await store.saveEntry(rooms.id, { slug: 'double', title: 'Double room', blocks: [], product: { price: '300', vat: 9 }, fields: { by: 'night', who: 'Room 1\nRoom 2', coupons: true } });
+    await store.publishEntry(rooms.id, 'double');
+    const runtime = startRuntime(store, { listen: false, log: () => {}, from: 'site@example.com' });
+    const go = (method: string, path: string, fields?: Record<string, string>) =>
+      runtime.fetch(new Request(`https://example.com${path}`, { method, redirect: 'manual', headers: fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}, body: fields ? new URLSearchParams(fields).toString() : undefined }));
+    const arrive = weekday();
+    const leave = new Date(Date.parse(`${arrive}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
+    try {
+      // The room's page: the day of leaving, the rooms to choose from and the coupon; no time.
+      const page = await (await go('GET', '/rooms/double/')).text();
+      expect(page).not.toContain('type="time"');
+      expect(page).toContain('name="until"');
+      expect(page).toContain('<option value="Room 1">Room 1</option>');
+      expect(page).toContain('name="coupon"');
+
+      const answer = await go('POST', '/_/x/bookings/book', { block: 'book', form: bookId, back: '/rooms/double/', date: arrive, until: leave, who: 'Room 2', name: 'Ana Pop', email: 'ana@example.com', phone: '0722 000 000', coupon: 'winter' });
+      expect(answer.status).toBe(303);
+      const [booked] = await store.extensionRows('bookings', 'bookings');
+      expect(booked).toMatchObject({ who: 'Room 2', nights: 3, state: 'held', start: `${arrive}T14:00`, end: `${leave}T11:00` });
+      expect((await store.extensionRows('bookings', 'nights')).map((n) => n.key)).toHaveLength(3);
+      const orders = (await call('GET', '/api/shop/orders')).body.orders as { id: string }[];
+      const order = (await call('GET', `/api/shop/orders?id=${orders[0]!.id}`)).body.order as { total: number; data: { lines: { quantity: number; detail: string }[]; totals: { coupon: string } } };
+      expect(order.data.lines[0]).toMatchObject({ quantity: 3 });
+      expect(order.data.lines[0]!.detail).toContain('(3 nights)');
+      expect(order.data.totals.coupon).toBe('WINTER');
+      expect(order.total).toBe(81000);
+
+      // The same room on the same nights is taken; the next free starts are offered.
+      const again = await (await go('POST', '/_/x/bookings/book', { block: 'book', form: bookId, back: '/rooms/double/', date: arrive, until: leave, who: 'Room 2', name: 'Ion', email: 'ion@example.com', phone: '0722 000 001' })).text();
+      expect(again).toContain('Free stays of 3 nights start on these days');
+      // Any room: Room 1 is free.
+      expect((await go('POST', '/_/x/bookings/book', { block: 'book', form: bookId, back: '/rooms/double/', date: arrive, until: leave, name: 'Ion', email: 'ion@example.com', phone: '0722 000 001' })).status).toBe(303);
+      expect((await store.extensionRows('bookings', 'bookings')).map((b) => b.who)).toEqual(['Room 2', 'Room 1']);
+
+      // The clock writes the feed's address; the feed lists both stays in UTC; a wrong secret finds nothing.
+      await host.jobs(new Date());
+      const feed = await until(async () => String((await store.extensionRows('bookings', 'settings'))[0]?.feed ?? ''), (f) => f.includes('?k='));
+      expect(feed).toStartWith('https://example.com/_/x/bookings/calendar?k=');
+      const ics = await go('GET', new URL(feed).pathname + new URL(feed).search);
+      expect(ics.headers.get('content-type')).toBe('text/calendar; charset=utf-8');
+      const body = await ics.text();
+      expect(body).toStartWith('BEGIN:VCALENDAR\r\n');
+      expect(body.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+      expect(body).toContain(`DTSTART:${arrive.replace(/-/g, '')}T140000Z`);
+      expect(body).toContain('SUMMARY:Double room · Room 2 · Ana Pop');
+      expect((await go('GET', '/_/x/bookings/calendar?k=wrong-secret-of-sixteen')).status).toBe(404);
+    } finally {
+      host.close();
+      runtime.stop();
+      editor.stop();
+    }
+  }, 30_000);
 });
