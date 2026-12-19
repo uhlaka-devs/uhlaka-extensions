@@ -200,3 +200,140 @@ describe('the clock and the visitor', () => {
     expect(moved).toEqual(['forget ana@example.com']);
   });
 });
+
+// Since 1.1.0 (ADR 0148).
+
+const SALON: TraitEntry = { type: 'services', slug: 'cut', address: '/services/cut/', title: 'Cut', fields: { minutes: 60, hours: 'Mon-Fri 09:00-12:00', who: 'Ana\nMaria', notice: 0 }, price: null, currency: 'RON' };
+const ROOM: TraitEntry = { type: 'services', slug: 'double', address: '/services/double/', title: 'Double room', fields: { by: 'night', who: 'Room 1\nRoom 2', coupons: true }, price: 30000, currency: 'RON' };
+
+describe('people or rooms, each its own calendar', () => {
+  test('the one asked for, or the first free; a time is free while anyone is', async () => {
+    const { host, rows } = fresh({ entries: { service: [SALON] } });
+    await book(host, '/services/cut/', { date: '2026-12-08', time: '10:00', who: 'Maria' });
+    expect(rows.bookings![0]).toMatchObject({ who: 'Maria', key: 'cut:Maria:2026-12-08T10:00:1', label: 'Cut · Maria · Ana Pop' });
+    // No one asked for: Ana is free at 10:00.
+    await book(host, '/services/cut/', { date: '2026-12-08', time: '10:00', name: 'Ion' });
+    expect(rows.bookings![1]).toMatchObject({ who: 'Ana', name: 'Ion' });
+    // Both taken: 10:00 is offered no more; one not of the service is whoever is free.
+    const full = await book(host, '/services/cut/', { date: '2026-12-08', time: '10:00', name: 'Eva', who: 'Nobody' });
+    expect(full.page.posts.map((p: { label: string }) => p.label)).toEqual(['09:00', '11:00']);
+    // Asked for Maria: only her free times, and the buttons keep her.
+    const maria = await book(host, '/services/cut/', { date: '2026-12-08', who: 'Maria' });
+    expect(maria.page.posts.map((p: { label: string }) => p.label)).toEqual(['09:00', '11:00']);
+    expect(maria.page.posts[0].values.who).toBe('Maria');
+    const mine = (await actions.mine({ visitor: '', language: 'en' }, host)) as { rows: unknown[] };
+    expect(mine.rows).toEqual([]);
+  });
+});
+
+describe('stays by the night', () => {
+  const stay = (host: ReturnType<typeof fresh>['host'], fields: Record<string, string>, now = NOW) => actions.book({ page: '/services/double/', fields: { ...who, ...fields }, query: {}, now }, host) as Promise<Record<string, any>>;
+
+  test('every night taken in one room, the order counting them with the coupon; the dates checked', async () => {
+    const { host, rows, moved } = fresh({ entries: { service: [ROOM] }, coupons: ['WINTER'] });
+    const answer = await stay(host, { date: '2026-12-18', until: '2026-12-21', coupon: 'WINTER' });
+    expect(answer).toEqual({ status: 303, headers: { location: '/_/order/made-1' } });
+    expect(moved).toEqual(['make services/double ×3 arrive Friday 18 December, leave Monday 21 December (3 nights) (with Room 1) coupon WINTER']);
+    expect(rows.bookings![0]).toMatchObject({ who: 'Room 1', nights: 3, start: '2026-12-18T14:00', end: '2026-12-21T11:00', state: 'held', order: 'made-1' });
+    expect(rows.nights!.map((n) => n.key)).toEqual(['double:Room 1:2026-12-18:1', 'double:Room 1:2026-12-19:1', 'double:Room 1:2026-12-20:1']);
+    // Room 1 is taken those nights, so the next goes in Room 2; then neither is free.
+    await stay(host, { date: '2026-12-19', until: '2026-12-20', name: 'Ion' });
+    expect(rows.bookings![1]).toMatchObject({ who: 'Room 2', nights: 1 });
+    const full = await stay(host, { date: '2026-12-19', until: '2026-12-21', name: 'Eva', who: 'Room 1' });
+    expect(full.page.blocks[0].content.body[0].children[0].text).toBe('There is no free place from Saturday 19 December to Monday 21 December.');
+    expect(full.page.posts[0]).toMatchObject({ label: 'Monday 21 December to Wednesday 23 December', values: { date: '2026-12-21', until: '2026-12-23', who: 'Room 1' } });
+    // Dates that do not make a stay; a closed night.
+    expect((await stay(host, { date: '2026-12-20', until: '2026-12-20' })).page.blocks[0].content.body[0].children[0].text).toBe(wordsFor('en').stayDays);
+    expect((await stay(host, { date: '2026-12-01', until: '2026-12-03' })).page.blocks[0].content.body[0].children[0].text).toBe(wordsFor('en').staySoon);
+    expect((await stay(host, { date: '2027-01-01', until: '2027-04-01' })).page.blocks[0].content.body[0].children[0].text).toBe('A stay is at most 60 nights here.');
+    expect((await stay(host, { date: '2026-12-24', until: '2026-12-26' })).page.blocks[0].content.body[0].children[0].text).toBe('We are closed on Friday 25 December.');
+  });
+
+  test('a coupon the order refuses gives the nights back at once; released, cancelled or refunded, the nights are free', async () => {
+    const { host, rows } = fresh({ entries: { service: [ROOM] } });
+    const refused = await stay(host, { date: '2026-12-18', until: '2026-12-20', coupon: 'NOPE' });
+    expect(refused.page.blocks[0].content.body[0].children[0].text).toBe('The coupon could not be used: there is no such coupon, or it has ended. Book again without it, or with another.');
+    expect(rows.bookings![0]).toMatchObject({ state: 'cancelled' });
+    expect(rows.nights).toEqual([]);
+    await stay(host, { date: '2026-12-18', until: '2026-12-20' });
+    expect(rows.nights).toHaveLength(2);
+    await actions.tick({ now: NOW + 31 * 60_000 }, host);
+    expect(rows.nights).toEqual([]);
+    // Paid late, it takes its nights again.
+    await actions.paid({ id: 'made-1' }, host);
+    expect(rows.nights).toHaveLength(2);
+    expect(rows.bookings!.find((b) => b.state === 'confirmed')).toMatchObject({ who: 'Room 1', nights: 2 });
+    await actions.refunded({ id: 'made-1' }, host);
+    expect(rows.nights).toEqual([]);
+  });
+});
+
+describe('a paid booking cancelled by the visitor', () => {
+  test('offered only when the owner allows it, in time, and the payment comes back by itself; the whole order given back', async () => {
+    const settings = (cancel_paid: boolean) => ({ settings: [{ id: 's', zone: 'Europe/Bucharest', closed: '', hold_minutes: 30, cancel: true, cancel_hours: 24, cancel_paid, remind: true, remind_hours: 24 }] });
+    const { host, rows, orders, moved, mail } = fresh({ rows: settings(false) });
+    await book(host, '/services/yoga/', { date: '2026-12-15', time: '18:00' });
+    orders[0]!.state = 'paid';
+    await actions.paid({ id: 'made-1' }, host);
+    const row = rows.bookings![0]!;
+    const open = async () => (await actions.cancel({ method: 'GET', query: { b: String(row.id), s: String(row.secret) }, now: NOW }, host)) as Record<string, any>;
+    // Not allowed by the owner: no button.
+    expect((await open()).page.posts).toBeUndefined();
+    rows.settings![0]!.cancel_paid = true;
+    // Allowed, but paid by transfer: no button.
+    expect((await open()).page.posts).toBeUndefined();
+    orders[0]!.refundable = true;
+    expect((await open()).page.posts).toEqual([{ label: 'Cancel it and get the money back', values: { b: row.id, s: row.secret } }]);
+    const done = (await actions.cancel({ method: 'POST', body: `b=${row.id}&s=${row.secret}`, now: NOW }, host)) as Record<string, any>;
+    expect(done.page.blocks[0].content.body[0].children[0].text).toBe('Your booking of Yoga, Tuesday 15 December, 18:00, is cancelled. The money goes back the way you paid.');
+    expect(moved.at(-1)).toBe('refund made-1 Cancelled by the visitor on the booking’s page');
+    expect(rows.bookings![0]).toMatchObject({ state: 'cancelled' });
+    expect(mail.at(-1)).toMatchObject({ message: 'cancelled' });
+    // The refund's own notice finds it cancelled and says nothing again.
+    const told = mail.length;
+    await actions.refunded({ id: 'made-1' }, host);
+    expect(mail).toHaveLength(told);
+  });
+
+  test('a refund the payment refuses keeps the booking, and the visitor is told to write', async () => {
+    const { host, rows, orders } = fresh({ rows: { settings: [{ id: 's', zone: 'Europe/Bucharest', closed: '', cancel_hours: 24, cancel_paid: true }] } });
+    await book(host, '/services/yoga/', { date: '2026-12-15', time: '18:00' });
+    orders[0]!.state = 'paid';
+    await actions.paid({ id: 'made-1' }, host);
+    // Says it can, then refuses when asked.
+    orders[0]!.refundable = true;
+    const row = rows.bookings![0]!;
+    const page = (await actions.cancel({ method: 'GET', query: { b: String(row.id), s: String(row.secret) }, now: NOW }, host)) as Record<string, any>;
+    expect(page.page.posts).toHaveLength(1);
+    host.orders.refund = async () => {
+      throw new Error('Stripe: too old');
+    };
+    const answer = (await actions.cancel({ method: 'POST', body: `b=${row.id}&s=${row.secret}`, now: NOW }, host)) as Record<string, any>;
+    expect(answer.page.blocks[1].content.body[0].children[0].text).toBe(wordsFor('en').refundFailed);
+    expect(rows.bookings!.filter((b) => b.state === 'confirmed')).toHaveLength(1);
+  });
+});
+
+describe('the owner’s calendar feed', () => {
+  test('its address written once by the clock; events in UTC, escaped and folded; found only by its secret', async () => {
+    const { host, rows } = fresh({ entries: { service: [SALON] } });
+    await book(host, '/services/cut/', { date: '2026-12-08', time: '10:00', who: 'Maria', name: 'Ana; Pop, Jr' });
+    await actions.tick({ now: NOW }, host);
+    const feed = String(rows.settings![0]!.feed);
+    expect(feed).toMatch(/^https:\/\/example\.com\/_\/x\/bookings\/calendar\?k=[A-Za-z0-9_-]{24}$/);
+    await actions.tick({ now: NOW }, host);
+    expect(rows.settings![0]!.feed).toBe(feed);
+    const k = new URL(feed).searchParams.get('k')!;
+    expect(await actions.calendar({ query: { k: 'x'.repeat(24) }, now: NOW }, host)).toEqual({ status: 404, body: 'not found\n' });
+    const answer = (await actions.calendar({ query: { k }, now: NOW }, host)) as { body: string; headers: Record<string, string> };
+    expect(answer.headers['content-type']).toBe('text/calendar; charset=utf-8');
+    expect(answer.body).toContain('DTSTART:20261208T080000Z\r\nDTEND:20261208T090000Z');
+    expect(answer.body).toContain('SUMMARY:Cut · Maria · Ana\\; Pop\\, Jr');
+    expect(answer.body.split('\r\n').every((line) => new TextEncoder().encode(line).length <= 75)).toBe(true);
+    // Cleared by the owner: a new address, and the old one finds nothing.
+    rows.settings![0]!.feed = '';
+    await actions.tick({ now: NOW }, host);
+    expect(rows.settings![0]!.feed).not.toBe(feed);
+    expect(await actions.calendar({ query: { k }, now: NOW }, host)).toEqual({ status: 404, body: 'not found\n' });
+  });
+});

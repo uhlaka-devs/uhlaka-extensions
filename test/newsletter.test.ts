@@ -43,7 +43,7 @@ describe('the manifest', () => {
     const { pkg, problems } = parseExtension({ format: EXTENSION_FORMAT, manifest, code: 'export const actions = {};' });
     expect(problems).toEqual([]);
     const m = pkg!.manifest;
-    expect(m.types.map((t) => [t.trait, t.dated, t.sells, t.fields.map((f) => f.key), t.page])).toEqual([['issue', true, false, ['keep'], ['header', 'body', 'block:join']]]);
+    expect(m.types.map((t) => [t.trait, t.dated, t.sells, t.fields.map((f) => f.key), t.page])).toEqual([['issue', true, false, ['keep', 'list', 'send_at'], ['header', 'body', 'block:join']]]);
     expect(m.blocks[0]!.fields.map((f) => [f.key, f.kind, f.required])).toEqual([
       ['email', 'email', true],
       ['name', 'text', false],

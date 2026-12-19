@@ -16,6 +16,18 @@ page has a button that confirms. Each issue is an entry of the type: write
 it as any page and publish it, and it is sent to everyone subscribed, unless
 "Publish it on the site only" is ticked. Publishing it again after an edit
 sends nothing. The site's mail queue sends about 2,400 messages an hour.
+Each issue goes out in HTML with the site's colours and fonts, beside the
+plain text that mail programs without HTML show.
+
+To send it later, fill **Send at** (such as `2026-12-24 09:00`) before
+publishing: the issue waits for that time, in the time zone of Settings →
+Newsletter, and moving the time while it waits moves the sending.
+
+**Lists** (if you want more than one newsletter): name them in Settings →
+Newsletter, one on each line, such as "Workshops" and "New pieces". A
+visitor confirming chooses every list or one, and the link in each message
+opens a page where they join or leave each. An issue whose **List** field
+names one goes only to those who receive it; empty, it goes to everyone.
 
 Every issue says how to leave, and mail programs show their own Unsubscribe
 for it. The subscribers are under **People and messages → Subscribers**;
