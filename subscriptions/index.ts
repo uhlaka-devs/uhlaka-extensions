@@ -18,6 +18,14 @@
  *   and keeps the plan until the end of what they paid; the owner does the
  *   same from the order. A refund ends it at once.
  *
+ * - A plan may renew by the week, and give days free first (ADR 0151 d4):
+ *   the shop sells it at nothing for those days, and the first renewal
+ *   comes when they end.
+ * - A member changes plan from the other plan's page (the block "Change to
+ *   this plan"): to a dearer one at once, what is left of the period paid
+ *   counted (`host.orders.changePlan`); to a cheaper one when the period
+ *   paid ends, by renewing into it (`host.orders.again` with the other plan).
+ *
  * What it keeps is not content: who has which plan until when, and each
  * period paid, by its order.
  */
@@ -46,6 +54,20 @@ const WORDS = {
     nothingText: 'You have no subscription to this plan that renews.',
     stoppedOrder: 'It will not renew; it ends on {date}.',
     noneOrder: 'This order has no subscription that renews.',
+    next: 'Changes to {plan} on {date}',
+    changeNoneTitle: 'Nothing to change',
+    changeNone: 'You have no subscription to another plan to change from.',
+    changeSameTitle: 'This is your plan',
+    changeSame: 'You already have this plan.',
+    changePayTitle: 'Pay for your new plan',
+    changePay: 'Your new plan, {plan}, costs {left} less for what is left of the one you paid. It starts once the order is paid.',
+    changePayButton: 'Pay the order',
+    changedTitle: 'Your plan is changed',
+    changed: 'Your plan is now {plan}.',
+    laterTitle: 'Your plan changes when this one ends',
+    later: 'From {date} your plan will be {plan}, at its price then.',
+    cannotTitle: 'The plan cannot be changed',
+    cannot: 'This plan cannot be bought now. Try again later, or write to us.',
   },
   ro: {
     active: 'Se reînnoiește pe {date}',
@@ -65,6 +87,20 @@ const WORDS = {
     nothingText: 'Nu ai un abonament la acest plan care să se reînnoiască.',
     stoppedOrder: 'Nu se mai reînnoiește; se încheie pe {date}.',
     noneOrder: 'Comanda aceasta nu are un abonament care se reînnoiește.',
+    next: 'Trece la {plan} pe {date}',
+    changeNoneTitle: 'Nimic de schimbat',
+    changeNone: 'Nu ai un abonament la alt plan de la care să treci.',
+    changeSameTitle: 'Acesta e planul tău',
+    changeSame: 'Ai deja acest plan.',
+    changePayTitle: 'Plătește noul plan',
+    changePay: 'Noul tău plan, {plan}, costă cu {left} mai puțin pentru ce a rămas din cel plătit. Începe când comanda e plătită.',
+    changePayButton: 'Plătește comanda',
+    changedTitle: 'Planul tău s-a schimbat',
+    changed: 'Planul tău este acum {plan}.',
+    laterTitle: 'Planul se schimbă când se încheie acesta',
+    later: 'De pe {date} planul tău va fi {plan}, la prețul de atunci.',
+    cannotTitle: 'Planul nu se poate schimba',
+    cannot: 'Acest plan nu se poate cumpăra acum. Încearcă mai târziu sau scrie-ne.',
   },
 } as const;
 type Words = Record<keyof (typeof WORDS)['en'], string>;
@@ -100,6 +136,15 @@ export function addMonths(at: number, months: number): number {
 }
 
 const DAY = 86_400_000;
+
+/** How a line of an order renews (ADR 0151 d4): every so many months, or weeks. */
+const unitOf = (value: unknown): 'months' | 'weeks' => (value === 'weeks' ? 'weeks' : 'months');
+/** One period after a time: so many months, or weeks. */
+export const after = (at: number, count: number, unit: 'months' | 'weeks'): number => (unit === 'weeks' ? at + count * 7 * DAY : addMonths(at, count));
+/** About how many days a period lasts, to weigh two plans' prices for a day. */
+const daysOf = (count: number, unit: 'months' | 'weeks'): number => (unit === 'weeks' ? count * 7 : count * 30.44);
+/** Whether a plan's entry counts weeks: the second of its two options in "Counted in". */
+const weeksIn = (plan: Entry | undefined): boolean => /^(weeks|săptămâni)$/i.test(String(plan?.fields.unit ?? '').trim());
 /** At most so many subscriptions are handled by one run of the hourly job; the rest by the next. */
 const AT_ONCE = 50;
 
@@ -164,9 +209,12 @@ async function end(host: Host, row: Row, at: number, plans: Entry[], told: boole
 }
 
 /** What a member reads of a subscription: when it renews, waits, or ends. */
-const stateText = (row: Row, words: Words, language: unknown): string => {
+const stateText = (row: Row, words: Words, language: unknown, plans: Entry[] = []): string => {
   const state = (['active', 'renewing', 'stopped', 'ended'] as const).find((s) => s === row.state) ?? 'ended';
   const date = state === 'ended' ? (row.ended ?? row.until) : row.until;
+  // A cheaper plan chosen (ADR 0151 d4): said instead of when it renews.
+  const next = state === 'active' && typeof row.next === 'string' && row.next ? plans.find((p) => `${p.type}/${p.slug}` === row.next) : undefined;
+  if (next) return say(words.next, { plan: next.title, date: dayOf(date, language) });
   return say(words[state], { date: dayOf(date, language) });
 };
 
@@ -217,15 +265,35 @@ export const actions = {
       const periodKey = `${orderId}:${line.product}`;
       if ((await host.collections.find('periods', { where: { key: periodKey }, limit: 1 })).count) continue;
       const visitor = member?.id ?? '';
-      // A renewal extends the subscription it renews; any other order, the buyer's own to this plan.
-      const had = (typeof order.renews === 'string' && order.renews ? await one(host, { order: order.renews, plan: plan.slug }) : null) ?? (await one(host, { key: keyOf(visitor, email, plan.slug) }));
+      // A change of plan (ADR 0151 d4): the subscription it replaces ends now, without its "ended" message; the new one starts now.
+      const changes = typeof order.changes === 'string' && order.changes ? order.changes : '';
+      if (changes) {
+        const { rows: replaced } = await host.collections.find('subscriptions', { where: { order: changes, state: { ne: 'ended' } }, limit: 10 });
+        for (const row of replaced) if (row.plan !== plan.slug) await end(host, row, at, plans, false);
+      }
+      // A renewal extends the subscription it renews, into another plan when one was chosen; any other order, the buyer's own to this plan.
+      const renews = typeof order.renews === 'string' && order.renews ? order.renews : '';
+      const had = (renews ? ((await one(host, { order: renews, plan: plan.slug })) ?? (await one(host, { order: renews, next: line.product }))) : null) ?? (await one(host, { key: keyOf(visitor, email, plan.slug) }));
       const until = timeOf(had?.until);
       const from = had && had.state !== 'ended' && until > at ? until : at;
       const months = Number(line.renews);
-      const next = addMonths(from, months);
+      const unit = unitOf(line.renewsIn);
+      // Days free first (ADR 0151 d4): this period lasts them, and the first renewal comes after.
+      const trial = Number(line.trial) > 0 ? Math.floor(Number(line.trial)) : 0;
+      const next = trial ? from + trial * DAY : after(from, months, unit);
       const given = await levelOf(host, plan);
-      const fields = { state: 'active' as State, until: stamp(next), order: orderId, renewal: '', months, level: given, product: String(line.product), ended: '' };
+      const fields = { state: 'active' as State, until: stamp(next), order: orderId, renewal: '', months, unit, level: given, product: String(line.product), ended: '', next: '' };
       let key = keyOf(visitor, email, plan.slug);
+      if (had && had.plan !== plan.slug) {
+        // Renewed into the plan chosen: the subscription is that plan's now.
+        if (await one(host, { key })) key = `${key}:${orderId}`;
+        const was = String(had.key);
+        await host.collections.update('subscriptions', String(had.id), { key, plan: plan.slug });
+        const periods = await host.collections.find('periods', { where: { subscription: was }, limit: 500 });
+        for (const p of periods.rows) await host.collections.update('periods', String(p.id), { subscription: key });
+        had.key = key;
+        had.plan = plan.slug;
+      }
       if (had) {
         key = String(had.key);
         // A plan whose level changed: the old one taken, the new one given.
@@ -263,7 +331,8 @@ export const actions = {
     const due = await host.collections.find('subscriptions', { where: { state: 'active', until: { lte: stamp(at) } }, order: 'until', limit: AT_ONCE });
     for (const row of due.rows) {
       try {
-        const made = await host.orders.again(String(row.order), String(row.product));
+        // A cheaper plan chosen (ADR 0151 d4) takes the place of this one now, by renewing into it.
+        const made = row.next ? await host.orders.again(String(row.order), String(row.product), String(row.next)) : await host.orders.again(String(row.order), String(row.product));
         // Paid at once, the order's `order.paid` extends it; until then it waits as a renewal.
         const fresh = await host.collections.read('subscriptions', String(row.id));
         if (fresh?.state === 'active' && fresh.order === row.order) await host.collections.update('subscriptions', String(row.id), { state: 'renewing', renewal: String(made.id ?? '') });
@@ -320,6 +389,44 @@ export const actions = {
     return page(words.stoppedTitle, say(words.stoppedText, { date: dayOf(row.until, input.query?.l) }), words.backButton, plan.address);
   },
 
+  /**
+   * "Change to this plan", posted from a plan's page (ADR 0151 d4): the
+   * member's subscription to another plan becomes this one. A plan that
+   * costs more for a day starts now, at its price less what is left of the
+   * period paid (an order taken as a renewal is, or sent to pay); one that
+   * costs less starts when the period paid ends.
+   */
+  async change(input: Posted, host: Host) {
+    const words = wordsFor(input.query?.l);
+    const plans = await host.entries('plan');
+    const plan = entryAt(input.page, plans);
+    if (!plan) return page(words.nowhere, words.nowhere, words.backButton, '/');
+    if (!input.visitor?.id) return page(words.signInTitle, words.signIn, words.signInButton, '/_/account');
+    const { rows } = await host.collections.find('subscriptions', { where: { visitor: input.visitor.id, state: 'active' }, order: '-until', limit: 20 });
+    if (rows.some((r) => r.plan === plan.slug)) return page(words.changeSameTitle, words.changeSame, words.backButton, plan.address);
+    const row = rows[0];
+    const was = plans.find((p) => p.slug === row?.plan);
+    if (!row || !was) return page(words.changeNoneTitle, words.changeNone, words.backButton, plan.address);
+    const product = `${plan.type}/${plan.slug}`;
+    const daily = (p: Entry): number => (typeof p.price === 'number' ? p.price : 0) / daysOf(Math.max(1, Number(p.fields.months) || 1), weeksIn(p) ? 'weeks' : 'months');
+    if (daily(plan) <= daily(was)) {
+      await host.collections.update('subscriptions', String(row.id), { next: product });
+      return page(words.laterTitle, say(words.later, { date: dayOf(row.until, input.query?.l), plan: plan.title }), words.backButton, plan.address);
+    }
+    const [period] = (await host.collections.find('periods', { where: { order: String(row.order) }, order: '-until', limit: 1 })).rows;
+    const from = typeof period?.from === 'string' ? period.from : String(row.started ?? '');
+    try {
+      const made = await host.orders.changePlan(String(row.order), String(row.product), product, { from: `${from.slice(0, 16)}:00Z`, until: `${String(row.until).slice(0, 16)}:00Z` });
+      if (made.state === 'paid') return page(words.changedTitle, say(words.changed, { plan: plan.title }), words.backButton, plan.address);
+      const line = (Array.isArray(made.lines) ? (made.lines as Row[]) : [])[0];
+      const left = typeof plan.price === 'number' && typeof line?.price === 'number' ? Math.max(0, plan.price - line.price) : 0;
+      const money = new Intl.NumberFormat(wordsFor(input.query?.l) === WORDS.ro ? 'ro-RO' : 'en-GB', { style: 'currency', currency: String(made.currency ?? plan.currency ?? 'RON') }).format(left / 100);
+      return page(words.changePayTitle, say(words.changePay, { plan: plan.title, left: money }), words.changePayButton, made.link);
+    } catch {
+      return page(words.cannotTitle, words.cannot, words.backButton, plan.address);
+    }
+  },
+
   /** On an order, for the owner: the subscription it paid for will not renew. */
   async stopOrder(input: { order?: { id?: unknown; language?: unknown } }, host: Host) {
     const id = String(input.order?.id ?? '');
@@ -338,7 +445,7 @@ export const actions = {
     if (!visitor || !plan) return { rows: [] };
     const row = await one(host, { visitor, plan: plan.slug });
     if (!row) return { rows: [], empty: words.notThis };
-    return { rows: [{ title: plan.title, state: stateText(row, words, input.language), progress: null, href: '' }] };
+    return { rows: [{ title: plan.title, state: stateText(row, words, input.language, await host.entries('plan')), progress: null, href: '' }] };
   },
 
   /** Subscriptions in My account (`account.section`, ADR 0089 d6) and the block "Subscriptions of this visitor". */
@@ -350,7 +457,7 @@ export const actions = {
     const plans = await host.entries('plan');
     const out = rows.map((row) => {
       const plan = plans.find((p) => p.slug === row.plan);
-      return { title: plan?.title ?? String(row.plan), state: stateText(row, words, input.language), progress: null, href: plan?.address ?? '' };
+      return { title: plan?.title ?? String(row.plan), state: stateText(row, words, input.language, plans), progress: null, href: plan?.address ?? '' };
     });
     return { rows: out, empty: words.none };
   },

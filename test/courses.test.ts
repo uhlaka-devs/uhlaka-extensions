@@ -154,7 +154,7 @@ describe('a site with courses', () => {
     let cookie = '';
     const go = async (method: string, path: string, fields?: Record<string, string>): Promise<Response> => {
       const response = await runtime.fetch(
-        new Request(`https://example.com${path}`, { method, redirect: 'manual', headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, body: fields ? new URLSearchParams(fields).toString() : undefined }),
+        new Request(`https://example.com${path}`, { method, redirect: 'manual', headers: { ...(cookie ? { cookie } : {}), ...(fields ? { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://example.com' } : {}) }, body: fields ? new URLSearchParams(fields).toString() : undefined }),
       );
       const set = response.headers.get('set-cookie');
       if (set) cookie = set.split(';')[0] as string;
