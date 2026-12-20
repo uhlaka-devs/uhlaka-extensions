@@ -337,3 +337,47 @@ describe('the owner’s calendar feed', () => {
     expect(await actions.calendar({ query: { k }, now: NOW }, host)).toEqual({ status: 404, body: 'not found\n' });
   });
 });
+
+describe('text messages (ADR 0153 d2)', () => {
+  const texting = { id: 's', zone: 'Europe/Bucharest', closed: '', hold_minutes: 30, cancel: true, cancel_hours: 24, remind: false, remind_hours: 24, text_booked: true, text_reminder: true, text_cancelled: true, text_owner: true };
+
+  test('only to a visitor who ticked the box, each one the owner turned on; to the owner for each new booking', async () => {
+    const { host, rows, texts, mail } = fresh({ rows: { settings: [texting] }, site: { name: 'Salon', language: 'en', languages: [] } });
+    // The box is carried by the buttons of free times.
+    const times = await book(host, '/services/haircut/', { date: '2026-12-08', texts: 'yes' });
+    expect(times.page.posts[0].values.texts).toBe('yes');
+    await book(host, '/services/haircut/', { date: '2026-12-08', time: '10:00', texts: 'yes' });
+    await book(host, '/services/haircut/', { date: '2026-12-08', time: '11:00', name: 'Ion' });
+    expect(rows.bookings!.map((r) => r.texts)).toEqual([true, false]);
+    const row = rows.bookings![0]!;
+    expect(texts).toEqual([
+      { to: '0722 000 000', text: `Salon: Haircut, Tuesday 8 December, 10:00, is booked. https://example.com/_/x/bookings/cancel?b=${row.id}&s=${row.secret}`, what: 'booking.booked' },
+      { to: 'owner', text: 'Salon: a new booking: Haircut, Tuesday 8 December, 10:00, Ana Pop, 0722 000 000.', what: 'booking.new' },
+      { to: 'owner', text: 'Salon: a new booking: Haircut, Tuesday 8 December, 11:00, Ion, 0722 000 000.', what: 'booking.new' },
+    ]);
+    // The e-mail reminder is off, the text one on: only a text, and only to the one who asked.
+    texts.length = 0;
+    mail.length = 0;
+    await actions.tick({ now: Number(row.at) - 23 * HOUR }, host);
+    expect(mail).toEqual([]);
+    expect(texts.map((t) => [t.what, t.text.slice(0, 60)])).toEqual([['booking.reminder', 'Salon: a reminder of Haircut, Tuesday 8 December, 10:00. htt']]);
+    // Cancelled by the visitor: told by text too.
+    texts.length = 0;
+    await actions.cancel({ method: 'POST', query: { b: String(row.id), s: String(row.secret) }, now: NOW }, host);
+    expect(texts).toEqual([{ to: '0722 000 000', text: 'Salon: Haircut, Tuesday 8 December, 10:00, is cancelled.', what: 'booking.cancelled' }]);
+  });
+
+  test('in the visitor’s language; a text that cannot be sent does not undo the booking; forgotten with the visitor', async () => {
+    const { host, rows, texts, moved } = fresh({ rows: { settings: [texting] }, site: { name: 'Salon', language: 'en', languages: ['ro'] } });
+    await actions.book({ page: '/services/haircut/', fields: { ...who, date: '2026-12-08', time: '10:00', texts: true }, query: { l: 'ro' }, visitor: { id: 'v1' }, now: NOW } as Parameters<typeof actions.book>[0], host);
+    expect(texts[0]!.text).toStartWith('Salon: Haircut, marți, 8 decembrie, 10:00, este rezervat.');
+    // The owner reads theirs in the site's language.
+    expect(texts[1]!.text).toStartWith('Salon: a new booking: Haircut, Tuesday 8 December');
+    const failing = fresh({ rows: { settings: [texting] }, smsFails: true });
+    const answer = await book(failing.host, '/services/haircut/', { date: '2026-12-08', time: '10:00', texts: 'yes' });
+    expect(answer.page.title).toBe('Booked');
+    await actions.forget({ id: 'v1' }, host);
+    expect(rows.bookings).toEqual([]);
+    expect(moved).toContain('forget 0722 000 000');
+  });
+});

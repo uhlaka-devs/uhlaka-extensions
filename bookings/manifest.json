@@ -2,10 +2,10 @@
   "name": "bookings",
   "displayName": "Bookings",
   "description": "Appointments and stays, free or paid (ADR 0114, ADR 0148). A service has its minutes, places and weekly hours, or is booked by the night; it may name people or rooms, each its own calendar. Visitors book on its page, paid ones through the shop, with a coupon if the service takes them. The calendar is in the Shop, with a feed for the owner's calendar app; bookings are in My account, and every booking is told by e-mail.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
-  "uses": ["published", "members", "mail", "orders"],
+  "uses": ["published", "members", "mail", "orders", "sms"],
   "collections": [
     {
       "name": "bookings",
@@ -25,6 +25,8 @@
         { "key": "email", "label": "E-mail", "kind": "text" },
         { "key": "phone", "label": "Phone", "kind": "text" },
         { "key": "visitor", "label": "Visitor", "kind": "text" },
+        { "key": "texts", "label": "Text messages asked for", "kind": "boolean" },
+        { "key": "language", "label": "Language", "kind": "text" },
         { "key": "state", "label": "State", "kind": "choice", "options": ["held", "confirmed", "cancelled"] },
         { "key": "order", "label": "Order", "kind": "text" },
         { "key": "held", "label": "Held until (UTC)", "kind": "number" },
@@ -57,17 +59,21 @@
         { "key": "cancel_paid", "label": "Visitors may cancel a paid booking themselves, within those hours, and get the money back (when the way they paid gives it back by itself)", "kind": "boolean", "initial": false },
         { "key": "remind", "label": "Send a reminder", "kind": "boolean", "initial": true },
         { "key": "remind_hours", "label": "How many hours before", "kind": "number", "initial": 24 },
+        { "key": "text_booked", "label": "Text the visitor when a booking is made (if they ticked the box)", "kind": "boolean", "initial": false },
+        { "key": "text_reminder", "label": "Text the visitor a reminder, the same hours before (if they ticked the box)", "kind": "boolean", "initial": false },
+        { "key": "text_cancelled", "label": "Text the visitor when a booking is cancelled (if they ticked the box)", "kind": "boolean", "initial": false },
+        { "key": "text_owner", "label": "Text me, at the number in Extensions → SMS, when a booking is made", "kind": "boolean", "initial": false },
         { "key": "feed", "label": "Address of the calendar feed, for your calendar app (clear it to make a new one; the old one stops working)", "kind": "text" }
       ]
     }
   ],
   "actions": [
-    { "name": "book", "label": "Book a time", "uses": ["published", "members", "mail", "orders"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
-    { "name": "cancel", "label": "Cancel a booking", "uses": ["published", "mail", "orders"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
-    { "name": "paid", "label": "Confirm a booking paid for", "uses": ["published", "mail", "orders"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
-    { "name": "refunded", "label": "Cancel a booking refunded", "uses": ["mail", "orders"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
-    { "name": "tick", "label": "Release bookings not paid, and send reminders", "uses": ["mail"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights", "settings"] },
-    { "name": "forget", "label": "Forget a visitor who left", "uses": ["mail"], "reads": ["bookings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "book", "label": "Book a time", "uses": ["published", "members", "mail", "orders", "sms"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "cancel", "label": "Cancel a booking", "uses": ["published", "mail", "orders", "sms"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "paid", "label": "Confirm a booking paid for", "uses": ["published", "mail", "orders", "sms"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "refunded", "label": "Cancel a booking refunded", "uses": ["mail", "orders", "sms"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights"] },
+    { "name": "tick", "label": "Release bookings not paid, and send reminders", "uses": ["mail", "sms"], "reads": ["bookings", "settings", "nights"], "writes": ["bookings", "nights", "settings"] },
+    { "name": "forget", "label": "Forget a visitor who left", "uses": ["mail", "sms"], "reads": ["bookings", "nights"], "writes": ["bookings", "nights"] },
     { "name": "calendar", "label": "The calendar feed", "reads": ["bookings", "settings"] },
     { "name": "mine", "label": "My bookings", "uses": ["published", "members"], "reads": ["bookings", "settings"] },
     { "name": "booked", "label": "Booked", "reads": ["bookings"] },
@@ -126,6 +132,7 @@
         { "key": "name", "label": "Name", "kind": "text", "required": true },
         { "key": "email", "label": "E-mail", "kind": "email", "required": true },
         { "key": "phone", "label": "Phone", "kind": "phone", "required": true },
+        { "key": "texts", "label": "Send me a text message about my booking", "kind": "texts" },
         { "key": "coupon", "label": "Coupon code", "kind": "text", "when": { "field": "coupons", "is": "true" } }
       ]
     },
@@ -163,6 +170,13 @@
   ],
   "messages": {
     "ro": {
+      "Text messages asked for": "SMS-uri cerute",
+      "Language": "Limba",
+      "Text the visitor when a booking is made (if they ticked the box)": "Trimite-i vizitatorului un SMS când face o rezervare (dacă a bifat căsuța)",
+      "Text the visitor a reminder, the same hours before (if they ticked the box)": "Trimite-i vizitatorului un SMS de amintire, cu aceleași ore înainte (dacă a bifat căsuța)",
+      "Text the visitor when a booking is cancelled (if they ticked the box)": "Trimite-i vizitatorului un SMS când o rezervare e anulată (dacă a bifat căsuța)",
+      "Text me, at the number in Extensions → SMS, when a booking is made": "Trimite-mi un SMS, pe numărul din Extensii → SMS, când se face o rezervare",
+      "Send me a text message about my booking": "Trimite-mi un SMS despre programarea mea",
       "Bookings": "Programări",
       "Booking": "Programare",
       "Services": "Servicii",
