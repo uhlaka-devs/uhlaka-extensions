@@ -1,5 +1,15 @@
 # Changes
 
+## 1.2.0
+
+Text messages (ADR 0153 d2), through the SMS extension when it is on: the
+booking form has a box, never ticked by default, "Send me a text message
+about my booking"; Settings → Bookings turns on, each on its own, a text when
+a booking is made, a reminder (the same hours before as the e-mail), a text
+when it is cancelled, and a text to the owner's own number for each new
+booking. The e-mail reminder can now be off while the text reminder is on.
+Needs Uhlaka 0.1.0-alpha.18.
+
 ## 1.1.0
 
 Stays and people (ADR 0148): a service booked by the night, from the day of

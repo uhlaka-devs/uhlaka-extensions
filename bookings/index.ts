@@ -90,6 +90,10 @@ const WORDS = {
     cancelPaidButton: 'Cancel it and get the money back',
     cancelledPaidText: 'Your booking of {service}, {when}, is cancelled. The money goes back the way you paid.',
     refundFailed: 'It could not be cancelled here, because the payment cannot be given back by itself: write to us.',
+    textBooked: '{site}: {service}, {when}, is booked. {link}',
+    textReminder: '{site}: a reminder of {service}, {when}. {link}',
+    textCancelled: '{site}: {service}, {when}, is cancelled.',
+    textOwner: '{site}: a new booking: {service}, {when}, {name}, {phone}.',
   },
   ro: {
     nowhere: 'Pagina aceasta nu este un serviciu care primește programări.',
@@ -134,6 +138,10 @@ const WORDS = {
     cancelPaidButton: 'Anulează și primește banii înapoi',
     cancelledPaidText: 'Programarea ta la {service}, {when}, este anulată. Banii se întorc pe calea pe care ai plătit.',
     refundFailed: 'Nu se poate anula de aici, pentru că plata nu se poate întoarce de la sine: scrie-ne.',
+    textBooked: '{site}: {service}, {when}, este rezervat. {link}',
+    textReminder: '{site}: îți amintim de {service}, {when}. {link}',
+    textCancelled: '{site}: {service}, {when}, este anulat.',
+    textOwner: '{site}: o rezervare nouă: {service}, {when}, {name}, {phone}.',
   },
 } as const;
 type Words = Record<keyof (typeof WORDS)['en'], string>;
@@ -286,6 +294,11 @@ interface Settings {
   cancelPaid: boolean;
   remind: boolean;
   remindHours: number;
+  /** Text messages (ADR 0153 d2), each off until the owner turns it on: to a visitor who ticked the box, and to the owner. */
+  textBooked: boolean;
+  textReminder: boolean;
+  textCancelled: boolean;
+  textOwner: boolean;
   /** The calendar feed's address, with its secret (ADR 0148); '' until the clock makes one. */
   feed: string;
 }
@@ -306,6 +319,10 @@ async function settingsOf(host: Host): Promise<Settings> {
     cancelPaid: row?.cancel_paid === true,
     remind: row?.remind !== false,
     remindHours: bounded(row?.remind_hours, 24, 1, 24 * 7),
+    textBooked: row?.text_booked === true,
+    textReminder: row?.text_reminder === true,
+    textCancelled: row?.text_cancelled === true,
+    textOwner: row?.text_owner === true,
     feed: typeof row?.feed === 'string' ? row.feed.trim() : '',
   };
 }
@@ -518,12 +535,33 @@ const secretOf = (): string => {
 /** The booking's page: what "Booked" and the reminder link to. */
 const pageOf = (row: Row, language?: string): string => `/_/x/bookings/cancel?b=${encodeURIComponent(String(row.id))}&s=${encodeURIComponent(String(row.secret))}${language ? `&l=${encodeURIComponent(language)}` : ''}`;
 
-/** A message to whoever booked; one that cannot be sent (no mail set up yet) does not undo the booking. */
+/**
+ * A message to whoever booked; one that cannot be sent (no mail set up yet)
+ * does not undo the booking. A text message too (ADR 0153 d2), when the
+ * owner turned that one on and the visitor ticked the box for it; and to the
+ * owner's own number when a booking is made, if they asked for that.
+ */
 async function tell(host: Host, row: Row, message: 'booked' | 'cancelled' | 'reminder', link: string): Promise<void> {
-  try {
-    await host.mail.send(String(row.email), message, { link, name: String(row.name ?? '') });
-  } catch {
-    // Not sent, and not tried again: the booking stands.
+  const settings = await settingsOf(host);
+  if (message !== 'reminder' || settings.remind) {
+    try {
+      await host.mail.send(String(row.email), message, { link, name: String(row.name ?? '') });
+    } catch {
+      // Not sent, and not tried again: the booking stands.
+    }
+  }
+  const on = { booked: settings.textBooked, cancelled: settings.textCancelled, reminder: settings.textReminder }[message];
+  if (!(on && row.texts === true && row.phone) && !(message === 'booked' && settings.textOwner)) return;
+  const site = await host.site().catch(() => ({ name: '', url: '', language: 'en' }));
+  const language = typeof row.language === 'string' && row.language ? row.language : site.language;
+  const words = wordsFor(language);
+  const values = { site: site.name, service: String(row.title ?? ''), when: whenText(row.start, language, row), link: link.startsWith('/') ? `${site.url}${link}` : link, name: String(row.name ?? ''), phone: String(row.phone ?? '') };
+  const said = { booked: words.textBooked, cancelled: words.textCancelled, reminder: words.textReminder }[message];
+  // A text not sent is in the site's log; the booking stands either way.
+  if (on && row.texts === true && row.phone) await host.sms.send(String(row.phone), say(said, values), `booking.${message}`).catch(() => {});
+  if (message === 'booked' && settings.textOwner) {
+    const owner = wordsFor(site.language);
+    await host.sms.send('owner', say(owner.textOwner, { ...values, when: whenText(row.start, site.language, row) }), 'booking.new').catch(() => {});
   }
 }
 
@@ -610,6 +648,8 @@ async function stay(input: Posted & { now?: number }, host: Host, service: Servi
   const name = String(f.name ?? '').trim();
   const email = String(f.email ?? '').trim().toLowerCase();
   const phone = String(f.phone ?? '').trim();
+  // The box for text messages (ADR 0153 d2), ticked by the visitor: carried by the buttons that post again.
+  const texts = f.texts === true || f.texts === 'yes';
   const asked = typeof f.who === 'string' && service.people.includes(f.who.trim()) ? f.who.trim() : '';
   const coupon = service.paid && service.coupons && typeof f.coupon === 'string' ? f.coupon.trim().slice(0, 40) : '';
   const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
@@ -641,6 +681,8 @@ async function stay(input: Posted & { now?: number }, host: Host, service: Servi
     email,
     phone,
     visitor: input.visitor?.id ?? '',
+    texts,
+    language: typeof language === 'string' ? language.slice(0, 20) : '',
     state: service.paid ? 'held' : 'confirmed',
     order: '',
     held: service.paid ? now + settings.hold * MINUTE : 0,
@@ -679,7 +721,7 @@ async function stay(input: Posted & { now?: number }, host: Host, service: Servi
     }
     if (!starts.length) return back([...notes.map(text), text(say(words.stayNone, { nights: nights.length, days: Math.min(service.ahead, 62) }))]);
     notes.push(say(words.stayOthers, { nights: nights.length }));
-    const values = { block: 'book', back: entry.address, name, email, phone, ...(asked ? { who: asked } : {}), ...(coupon ? { coupon } : {}) };
+    const values = { block: 'book', back: entry.address, name, email, phone, ...(texts ? { texts: 'yes' } : {}), ...(asked ? { who: asked } : {}), ...(coupon ? { coupon } : {}) };
     return {
       page: {
         title: words.stayTitle,
@@ -805,6 +847,8 @@ export const actions = {
     const name = String(f.name ?? '').trim();
     const email = String(f.email ?? '').trim().toLowerCase();
     const phone = String(f.phone ?? '').trim();
+  // The box for text messages (ADR 0153 d2), ticked by the visitor: carried by the buttons that post again.
+  const texts = f.texts === true || f.texts === 'yes';
     // The person or room asked for (ADR 0148): one of the service's, else whoever is free.
     const asked = typeof f.who === 'string' && service.people.includes(f.who.trim()) ? f.who.trim() : '';
     const coupon = service.paid && service.coupons && typeof f.coupon === 'string' ? f.coupon.trim().slice(0, 40) : '';
@@ -832,7 +876,7 @@ export const actions = {
         free = await freeTimes(host, service, settings, day, now, asked);
       }
       notes.push(say(service.paid ? words.freePaidText : words.freeText, { name }));
-      const values = { block: 'book', back: entry.address, date: day, name, email, phone, ...(asked ? { who: asked } : {}), ...(coupon ? { coupon } : {}) };
+      const values = { block: 'book', back: entry.address, date: day, name, email, phone, ...(texts ? { texts: 'yes' } : {}), ...(asked ? { who: asked } : {}), ...(coupon ? { coupon } : {}) };
       return {
         page: {
           title: say(words.freeTitle, { day: dayText(day, language) }),
@@ -860,6 +904,8 @@ export const actions = {
       email,
       phone,
       visitor: input.visitor?.id ?? '',
+      texts,
+      language: typeof language === 'string' ? language.slice(0, 20) : '',
       state: service.paid ? 'held' : 'confirmed',
       order: '',
       held: service.paid ? now + settings.hold * MINUTE : 0,
@@ -984,7 +1030,7 @@ export const actions = {
     await feedAddress(host, settings).catch(() => {});
     const late = await host.collections.find('bookings', { where: { state: 'held', held: { lte: now } }, order: 'held', limit: AT_ONCE });
     for (const row of late.rows) await release(host, row);
-    if (!settings.remind) return;
+    if (!settings.remind && !settings.textReminder) return;
     const soon = await host.collections.find('bookings', { where: { state: 'confirmed', reminded: false, at: { gt: now, lte: now + settings.remindHours * HOUR } }, order: 'at', limit: AT_ONCE });
     for (const row of soon.rows) {
       await host.collections.update('bookings', String(row.id), { reminded: true });
@@ -1020,16 +1066,19 @@ export const actions = {
     const visitor = String(input.id ?? '');
     if (!visitor) return;
     const addresses = new Set<string>();
+    const phones = new Set<string>();
     for (;;) {
       const { rows } = await host.collections.find('bookings', { where: { visitor }, limit: 500 });
       if (!rows.length) break;
       for (const row of rows) {
         addresses.add(String(row.email));
+        if (row.texts === true && row.phone) phones.add(String(row.phone));
         if (Number(row.nights) > 0) await giveNightsBack(host, String(row.id));
         await host.collections.delete('bookings', String(row.id));
       }
     }
     for (const address of addresses) if (address.includes('@')) await host.mail.forget(address).catch(() => {});
+    for (const phone of phones) await host.sms.forget(phone).catch(() => {});
   },
 
   /** Bookings in My account (`account.section`, ADR 0089 d6) and the block "Bookings of this visitor": those to come first. */

@@ -1,0 +1,100 @@
+{
+  "name": "sms",
+  "displayName": "SMS",
+  "description": "Text messages for the whole site: a booking confirmed, a reminder, an order paid or sent, and a text to you when a booking or an order comes. Sent through Twilio (any country) or SendSMS.ro (Romania), with your own account: you pay the provider for each message. A visitor gets one only when they tick the box for it.",
+  "version": "1.0.0",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0-alpha.18",
+  "egress": ["api.twilio.com", "api.sendsms.ro"],
+  "collections": [
+    {
+      "name": "settings",
+      "label": "Settings",
+      "fields": [
+        { "key": "provider", "label": "Provider", "kind": "choice", "options": ["twilio", "sendsms"], "initial": "twilio" },
+        { "key": "twilio_sid", "label": "Twilio: Account SID (AC…)", "kind": "text" },
+        { "key": "twilio_token", "label": "Twilio: Auth token", "kind": "secret" },
+        { "key": "twilio_from", "label": "Twilio: sender (a Twilio number such as +15551234567, a sender name, or a Messaging Service MG…)", "kind": "text" },
+        { "key": "sendsms_username", "label": "SendSMS.ro: username", "kind": "text" },
+        { "key": "sendsms_key", "label": "SendSMS.ro: API key", "kind": "secret" },
+        { "key": "sendsms_from", "label": "SendSMS.ro: sender name (at most 11 letters, approved by SendSMS.ro; empty for their number)", "kind": "text" },
+        { "key": "owner_number", "label": "Your own number, for the texts sent to you (such as 0722 123 456 or +40722123456)", "kind": "text" }
+      ]
+    },
+    {
+      "name": "messages",
+      "label": "Text messages",
+      "fields": [
+        { "key": "at", "label": "When", "kind": "datetime" },
+        { "key": "to", "label": "To (last digits)", "kind": "text" },
+        { "key": "what", "label": "About", "kind": "text" },
+        { "key": "from", "label": "Asked by", "kind": "text" },
+        { "key": "provider", "label": "Provider", "kind": "text" },
+        { "key": "state", "label": "State", "kind": "choice", "options": ["sent", "waiting", "failed"], "initial": "waiting" },
+        { "key": "tries", "label": "Tries", "kind": "number" },
+        { "key": "error", "label": "Why it failed", "kind": "text" },
+        { "key": "reference", "label": "Provider's reference", "kind": "text" }
+      ]
+    },
+    {
+      "name": "months",
+      "label": "Months",
+      "fields": [
+        { "key": "month", "label": "Month", "kind": "text" },
+        { "key": "sent", "label": "Sent", "kind": "number" },
+        { "key": "failed", "label": "Failed", "kind": "number" }
+      ]
+    }
+  ],
+  "actions": [
+    { "name": "send", "label": "Send a text message", "reads": ["settings", "messages", "months"], "writes": ["messages", "months"] },
+    { "name": "again", "label": "Try a text message again", "reads": ["settings", "messages", "months"], "writes": ["messages", "months"] },
+    { "name": "report", "label": "Count the text messages", "reads": ["messages", "months"] }
+  ],
+  "jobs": [{ "action": "again", "once": true }],
+  "answers": [{ "question": "sms.send", "action": "send" }],
+  "views": [
+    { "spec": "uhlaka.view/1", "id": "sms.settings", "title": "SMS", "place": "settings", "type": "form", "collection": "settings", "singleton": true },
+    { "spec": "uhlaka.view/1", "id": "sms.report", "title": "Text messages", "place": "stats", "type": "report", "action": "report" }
+  ],
+  "messages": {
+    "ro": {
+      "Settings": "Setări",
+      "Provider": "Furnizor",
+      "twilio": "Twilio",
+      "sendsms": "SendSMS.ro",
+      "Twilio: Account SID (AC…)": "Twilio: Account SID (AC…)",
+      "Twilio: Auth token": "Twilio: Auth token",
+      "Twilio: sender (a Twilio number such as +15551234567, a sender name, or a Messaging Service MG…)": "Twilio: expeditor (un număr Twilio, cum ar fi +15551234567, un nume de expeditor sau un Messaging Service MG…)",
+      "SendSMS.ro: username": "SendSMS.ro: utilizator",
+      "SendSMS.ro: API key": "SendSMS.ro: cheia API",
+      "SendSMS.ro: sender name (at most 11 letters, approved by SendSMS.ro; empty for their number)": "SendSMS.ro: numele expeditorului (cel mult 11 litere, aprobat de SendSMS.ro; gol pentru numărul lor)",
+      "Your own number, for the texts sent to you (such as 0722 123 456 or +40722123456)": "Numărul tău, pentru SMS-urile trimise ție (de exemplu 0722 123 456 sau +40722123456)",
+      "Text messages": "SMS-uri",
+      "When": "Când",
+      "To (last digits)": "Către (ultimele cifre)",
+      "About": "Despre",
+      "Asked by": "Cerut de",
+      "State": "Stare",
+      "sent": "trimis",
+      "waiting": "în așteptare",
+      "failed": "eșuat",
+      "Tries": "Încercări",
+      "Why it failed": "De ce a eșuat",
+      "Provider's reference": "Referința furnizorului",
+      "Months": "Luni",
+      "Month": "Luna",
+      "Sent": "Trimise",
+      "Failed": "Eșuate",
+      "Send a text message": "Trimite un SMS",
+      "Try a text message again": "Încearcă din nou un SMS",
+      "Count the text messages": "Numără SMS-urile",
+      "SMS": "SMS",
+      "Sent this month": "Trimise luna aceasta",
+      "Failed this month": "Eșuate luna aceasta",
+      "Sent in this time": "Trimise în acest interval",
+      "Sent, by what they were about": "Trimise, după subiect",
+      "Failed lately": "Eșuate recent"
+    }
+  }
+}

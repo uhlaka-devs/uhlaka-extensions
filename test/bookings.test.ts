@@ -56,6 +56,7 @@ describe('the manifest', () => {
       ['name', 'text', true, null, null],
       ['email', 'email', true, null, null],
       ['phone', 'phone', true, null, null],
+      ['texts', 'texts', false, null, null],
       ['coupon', 'text', false, { field: 'coupons', is: ['true'] }, null],
     ]);
     expect(m.views.find((v) => v.id === 'bookings.calendar')).toMatchObject({ until: 'end', by: 'who' });
