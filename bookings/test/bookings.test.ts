@@ -132,7 +132,7 @@ describe('booking a paid service', () => {
     const { host, rows, moved, mail, orders } = fresh();
     const answer = await book(host, '/services/yoga/', { date: '2026-12-08', time: '18:00' });
     expect(answer).toEqual({ status: 303, headers: { location: '/_/order/made-1' } });
-    expect(moved).toEqual(['make services/yoga Tuesday 8 December, 18:00']);
+    expect(moved).toEqual(['make services/yoga Tuesday 8 December, 18:00 on 2026-12-08']);
     expect(rows.bookings).toMatchObject([{ key: 'yoga:2026-12-08T18:00:1', state: 'held', order: 'made-1', held: NOW + 30 * 60_000 }]);
     expect(mail).toEqual([]);
     // A class of two: the second takes the second seat, the third is told it is full.
@@ -233,7 +233,7 @@ describe('stays by the night', () => {
     const { host, rows, moved } = fresh({ entries: { service: [ROOM] }, coupons: ['WINTER'] });
     const answer = await stay(host, { date: '2026-12-18', until: '2026-12-21', coupon: 'WINTER' });
     expect(answer).toEqual({ status: 303, headers: { location: '/_/order/made-1' } });
-    expect(moved).toEqual(['make services/double ×3 arrive Friday 18 December, leave Monday 21 December (3 nights) (with Room 1) coupon WINTER']);
+    expect(moved).toEqual(['make services/double ×3 arrive Friday 18 December, leave Monday 21 December (3 nights) (with Room 1) on 2026-12-18,2026-12-19,2026-12-20 coupon WINTER']);
     expect(rows.bookings![0]).toMatchObject({ who: 'Room 1', nights: 3, start: '2026-12-18T14:00', end: '2026-12-21T11:00', state: 'held', order: 'made-1' });
     expect(rows.nights!.map((n) => n.key)).toEqual(['double:Room 1:2026-12-18:1', 'double:Room 1:2026-12-19:1', 'double:Room 1:2026-12-20:1']);
     // Room 1 is taken those nights, so the next goes in Room 2; then neither is free.
@@ -379,5 +379,175 @@ describe('text messages (ADR 0153 d2)', () => {
     await actions.forget({ id: 'v1' }, host);
     expect(rows.bookings).toEqual([]);
     expect(moved).toContain('forget 0722 000 000');
+  });
+});
+
+// ADR 0153 d1: bookings that repeat, several services in one booking, a price by day or season.
+
+const HAIR: TraitEntry = { ...CUT, fields: { ...CUT.fields, repeats: true, repeat_most: 4 } };
+const TRIM: TraitEntry = { type: 'services', slug: 'trim', address: '/services/trim/', title: 'Trim', fields: { minutes: 30, hours: 'Mon-Fri 09:00-17:00', notice: 2, repeats: true, extras: 'Colour\nNails', prices: 'Sat 150\n2026-12-15 130', coupons: true }, price: 10000, currency: 'RON' };
+const COLOUR: TraitEntry = { type: 'services', slug: 'colour', address: '/services/colour/', title: 'Colour', fields: { minutes: 60, hours: 'Mon-Fri 09:00-17:00' }, price: 20000, currency: 'RON' };
+const NAILS: TraitEntry = { type: 'services', slug: 'nails', address: '/services/nails/', title: 'Nails', fields: { minutes: 30, hours: 'Mon-Fri 09:00-12:00' }, price: null, currency: 'RON' };
+const salon = (more: Parameters<typeof testHost>[0] = {}) => fresh({ entries: { service: [HAIR, TRIM, COLOUR, NAILS] }, ...more });
+const text0 = (answer: Record<string, any>, i = 0) => answer.page.blocks[i].content.body[0].children[0].text as string;
+
+describe('bookings that repeat', () => {
+  test('every week, three times: every date held at once, told once, one page for them all', async () => {
+    const { host, rows, mail } = salon();
+    const answer = await book(host, '/services/haircut/', { date: '2026-12-08', time: '10:00', repeat: 'every week', times: 3 as unknown as string });
+    expect(answer.page.title).toBe('Booked');
+    expect(text0(answer)).toBe('Haircut, Tuesday 8 December, 10:00, and 2 more every week. We sent the details to ana@example.com.');
+    expect(rows.bookings!.map((b) => [b.start, b.state])).toEqual([
+      ['2026-12-08T10:00', 'confirmed'],
+      ['2026-12-15T10:00', 'confirmed'],
+      ['2026-12-22T10:00', 'confirmed'],
+    ]);
+    const [first, second] = rows.bookings!;
+    expect(first!.series).toBeTruthy();
+    expect(new Set(rows.bookings!.map((b) => `${String(b.series)}|${String(b.secret)}`)).size).toBe(1);
+    expect(mail.filter((m) => m.message === 'booked')).toHaveLength(1);
+
+    // The page lists the dates, each cancelled on its own or all that are left.
+    const page = (await actions.cancel({ method: 'GET', query: { b: String(first!.id), s: String(first!.secret) }, now: NOW }, host)) as Record<string, any>;
+    expect(page.page.title).toBe('Your dates');
+    expect(page.page.blocks.slice(2, 5).map((b: any) => b.content.body[0].children[0].text)).toEqual(['Tuesday 8 December, 10:00: confirmed', 'Tuesday 15 December, 10:00: confirmed', 'Tuesday 22 December, 10:00: confirmed']);
+    expect(page.page.posts.map((p: any) => p.label)).toEqual(['Cancel Tuesday 8 December, 10:00', 'Cancel Tuesday 15 December, 10:00', 'Cancel Tuesday 22 December, 10:00', 'Cancel every date that is left']);
+    await actions.cancel({ method: 'POST', body: `b=${first!.id}&s=${first!.secret}&d=${second!.id}`, now: NOW }, host);
+    expect(rows.bookings!.map((b) => b.state)).toEqual(['confirmed', 'cancelled', 'confirmed']);
+    // A day before 8 December, within the 24 hours of cancelling: only what is left after it goes.
+    await actions.cancel({ method: 'POST', body: `b=${first!.id}&s=${first!.secret}&d=all`, now: Date.parse('2026-12-07T09:00:00Z') }, host);
+    expect(rows.bookings!.map((b) => b.state)).toEqual(['confirmed', 'cancelled', 'cancelled']);
+  });
+
+  test('a date that is taken is shown before booking: the rest, or nothing; times out of bounds are asked again', async () => {
+    const { host, rows } = salon();
+    await book(host, '/services/haircut/', { date: '2026-12-15', time: '10:00', name: 'Ion' });
+    const asked = { date: '2026-12-08', time: '10:00', repeat: 'every week', times: 3 as unknown as string };
+    const shown = await book(host, '/services/haircut/', asked);
+    expect(shown.page.title).toBe('Your dates');
+    expect(text0(shown)).toBe('These dates are not free at 10:00: Tuesday 15 December.');
+    expect(text0(shown, 1)).toBe('These are: Tuesday 8 December, Tuesday 22 December.');
+    expect(shown.page.posts).toEqual([{ label: 'Book the 2 free dates', values: expect.objectContaining({ date: '2026-12-08', time: '10:00', repeat: 'every week', times: '3', rest: 'yes' }) }]);
+    expect(rows.bookings).toHaveLength(1);
+    const rest = await actions.book({ page: '/services/haircut/', fields: { ...who, ...asked }, body: 'rest=yes', query: {}, now: NOW }, host);
+    expect((rest as Record<string, any>).page.title).toBe('Booked');
+    expect(rows.bookings!.filter((b) => b.name === 'Ana Pop').map((b) => b.start)).toEqual(['2026-12-08T10:00', '2026-12-22T10:00']);
+    // More than the owner allows, or fewer than two.
+    expect(text0(await book(host, '/services/haircut/', { ...asked, times: 5 as unknown as string }))).toBe('Say how many times it repeats, from 2 to 4.');
+    expect(text0(await book(host, '/services/haircut/', { ...asked, times: '' }))).toBe('Say how many times it repeats, from 2 to 4.');
+    // A service that does not repeat takes it once.
+    const plain = fresh();
+    await book(plain.host, '/services/yoga/', { date: '2026-12-08', time: '18:00', repeat: 'every week', times: 3 as unknown as string });
+    expect(plain.rows.bookings!.filter((b) => b.service === 'yoga')).toHaveLength(1);
+  });
+});
+
+describe('several services in one booking', () => {
+  test('the times follow each other; only a start where all of them fit is offered; one order, a line each', async () => {
+    const { host, rows, moved } = salon();
+    // Someone has the colour at 11:00 on 8 December.
+    await book(host, '/services/colour/', { date: '2026-12-08', time: '11:00', name: 'Ion' });
+    const times = await book(host, '/services/trim/', { date: '2026-12-08', extra: 'Colour' });
+    const offered = times.page.posts.map((p: any) => p.label);
+    // A trim at 10:00, 10:30 or 11:00 would put the colour over Ion's, from 11:00 to 12:00.
+    expect(offered.slice(0, 4)).toEqual(['09:00', '09:30', '11:30', '12:00']);
+    // The last start where both fit before 17:00.
+    expect(offered.at(-1)).toBe('15:30');
+    expect(times.page.posts[0].values).toMatchObject({ extra: 'Colour' });
+    // The price of both on that day.
+    expect(times.page.blocks.at(-1).content.body[0].children[0].text).toMatch(/^Price: .*300/);
+
+    const answer = await book(host, '/services/trim/', { date: '2026-12-08', time: '12:00', extra: 'Colour' });
+    expect(answer).toEqual({ status: 303, headers: { location: '/_/order/made-2' } });
+    expect(moved.at(-1)).toBe('make services/trim Tuesday 8 December, 12:00 on 2026-12-08 + services/colour Tuesday 8 December, 12:30 on 2026-12-08');
+    const mine = rows.bookings!.filter((b) => b.name === 'Ana Pop');
+    expect(mine.map((b) => [b.service, b.start, b.end, b.part, b.state, b.line])).toEqual([
+      ['trim', '2026-12-08T12:00', '2026-12-08T12:30', 0, 'held', 0],
+      ['colour', '2026-12-08T12:30', '2026-12-08T13:30', 1, 'held', 1],
+    ]);
+  });
+
+  test('an added service out of its own hours makes the start not free; a name the owner did not give is left out', async () => {
+    const { host, rows } = salon();
+    const times = await book(host, '/services/trim/', { date: '2026-12-08', extra: 'Colour', extra2: 'Nails' });
+    // Nails until 12:00: a trim, a colour, then nails end by 12:00 only from a start of 10:00 or before.
+    expect(times.page.posts.map((p: any) => p.label)).toEqual(['09:00', '09:30', '10:00']);
+    await book(host, '/services/trim/', { date: '2026-12-08', time: '10:00', extra: 'Colour', extra2: 'Nails' });
+    expect(rows.bookings!.map((b) => [b.service, b.start, b.part])).toEqual([
+      ['trim', '2026-12-08T10:00', 0],
+      ['colour', '2026-12-08T10:30', 1],
+      ['nails', '2026-12-08T11:30', 2],
+    ]);
+    expect(new Set(rows.bookings!.map((b) => b.group)).size).toBe(1);
+    // Only the first is reminded of.
+    expect(rows.bookings!.map((b) => b.reminded)).toEqual([false, true, true]);
+    const other = await book(host, '/services/trim/', { date: '2026-12-09', extra: 'Haircut' });
+    expect(other.page.posts[0].values.extra).toBeUndefined();
+  });
+});
+
+describe('a price by day or season', () => {
+  test('a series paid at once: one order, a line for each service and price, each naming its days', async () => {
+    const { host, rows, moved, orders, mail } = salon();
+    // Tuesdays 8, 15 (130 that day) and 22 December, a trim then a colour.
+    const asked = { date: '2026-12-08', time: '10:00', extra: 'Colour', repeat: 'every week', times: 3 as unknown as string };
+    const times = await book(host, '/services/trim/', { ...asked, time: '' });
+    expect(times.page.blocks.at(-1).content.body[0].children[0].text).toMatch(/^Price: .*930.* for the 3 dates\.$/);
+    await book(host, '/services/trim/', asked);
+    expect(moved).toEqual([
+      'make services/trim ×2 Tue 8 Dec, Tue 22 Dec, 10:00 on 2026-12-08,2026-12-22 + services/colour ×3 Tue 8 Dec, Tue 15 Dec, Tue 22 Dec, 10:30 on 2026-12-08,2026-12-15,2026-12-22 + services/trim Tuesday 15 December, 10:00 on 2026-12-15',
+    ]);
+    expect(rows.bookings!.map((b) => [b.service, String(b.start).slice(0, 10), b.line, b.order])).toEqual([
+      ['trim', '2026-12-08', 0, 'made-1'],
+      ['colour', '2026-12-08', 1, 'made-1'],
+      ['trim', '2026-12-15', 2, 'made-1'],
+      ['colour', '2026-12-15', 1, 'made-1'],
+      ['trim', '2026-12-22', 0, 'made-1'],
+      ['colour', '2026-12-22', 1, 'made-1'],
+    ]);
+    // Paid: every date confirmed, told once.
+    orders[0]!.state = 'paid';
+    await actions.paid({ id: 'made-1' }, host);
+    expect(rows.bookings!.every((b) => b.state === 'confirmed')).toBe(true);
+    expect(mail.filter((m) => m.message === 'booked')).toHaveLength(1);
+
+    // One date cancelled by the visitor: each of its services given back alone, the order standing.
+    rows.settings![0]!.cancel_paid = true;
+    orders[0]!.refundable = true;
+    const head = rows.bookings![2]!;
+    await actions.cancel({ method: 'POST', body: `b=${head.id}&s=${head.secret}&d=${head.id}`, now: NOW }, host);
+    expect(moved.slice(1)).toEqual(['refund made-1 line 2 ×1 One date cancelled by the visitor on the booking’s page', 'refund made-1 line 1 ×1 One date cancelled by the visitor on the booking’s page']);
+    expect(rows.bookings!.map((b) => b.state)).toEqual(['confirmed', 'confirmed', 'cancelled', 'cancelled', 'confirmed', 'confirmed']);
+    // A part given back changes nothing more; then every date left goes as one refund of the rest.
+    await actions.refunded({ id: 'made-1', refund: { partial: true } }, host);
+    expect(rows.bookings!.filter((b) => b.state === 'confirmed')).toHaveLength(4);
+    await actions.cancel({ method: 'POST', body: `b=${head.id}&s=${head.secret}&d=all`, now: NOW }, host);
+    expect(moved.at(-1)).toBe('refund made-1 Cancelled by the visitor on the booking’s page');
+    expect(rows.bookings!.filter((b) => b.state === 'confirmed')).toEqual([]);
+  });
+
+  test('each date paid on its own: an order each, the coupon on the first, a later one waiting until a day before', async () => {
+    const PAY_EACH: TraitEntry = { ...TRIM, fields: { ...TRIM.fields, repeat_pay: 'each date' } };
+    const { host, rows, moved } = fresh({ entries: { service: [PAY_EACH, COLOUR] }, coupons: ['TEN'] });
+    const answer = await book(host, '/services/trim/', { date: '2026-12-08', time: '10:00', repeat: 'every week', times: 2 as unknown as string, coupon: 'TEN' });
+    expect(answer).toEqual({ status: 303, headers: { location: '/_/order/made-1' } });
+    expect(moved).toEqual(['make services/trim Tuesday 8 December, 10:00 on 2026-12-08 coupon TEN', 'make services/trim Tuesday 15 December, 10:00 on 2026-12-15']);
+    const [first, second] = rows.bookings!;
+    expect([first!.order, second!.order, first!.pay, second!.pay]).toEqual(['made-1', 'made-2', '/_/order/made-1', '/_/order/made-2']);
+    expect(first!.held).toBe(NOW + 30 * 60_000);
+    expect(second!.held).toBe(Number(second!.at) - 24 * HOUR);
+    // The job releases the first when not paid in time; the second waits.
+    await actions.tick({ now: NOW + 31 * 60_000 }, host);
+    expect(rows.bookings!.map((b) => b.state)).toEqual(['cancelled', 'held']);
+    // Its page offers to pay it, and to let it go.
+    const page = (await actions.cancel({ method: 'GET', query: { b: String(second!.id), s: String(second!.secret) }, now: NOW + 31 * 60_000 }, host)) as Record<string, any>;
+    expect(page.page.blocks.find((b: any) => b.type === 'buttons' && b.content.items[0].action.href === '/_/order/made-2').content.items[0].action.label).toBe('Pay for Tuesday 15 December, 10:00');
+  });
+
+  test('a stay adds each night’s price: the nights of one price a line', async () => {
+    const INN: TraitEntry = { type: 'services', slug: 'inn', address: '/services/inn/', title: 'Inn', fields: { by: 'night', prices: 'Fri-Sat 400' }, price: 30000, currency: 'RON' };
+    const { host, moved } = fresh({ entries: { service: [INN] } });
+    await actions.book({ page: '/services/inn/', fields: { ...who, date: '2026-12-17', until: '2026-12-21' }, query: {}, now: NOW }, host);
+    expect(moved).toEqual(['make services/inn ×2 nights of Thu 17 Dec, Sun 20 Dec on 2026-12-17,2026-12-20 + services/inn ×2 nights of Fri 18 Dec, Sat 19 Dec on 2026-12-18,2026-12-19']);
   });
 });

@@ -1,8 +1,8 @@
 {
   "name": "bookings",
   "displayName": "Bookings",
-  "description": "Appointments and stays, free or paid (ADR 0114, ADR 0148). A service has its minutes, places and weekly hours, or is booked by the night; it may name people or rooms, each its own calendar. Visitors book on its page, paid ones through the shop, with a coupon if the service takes them. The calendar is in the Shop, with a feed for the owner's calendar app; bookings are in My account, and every booking is told by e-mail.",
-  "version": "1.2.0",
+  "description": "Appointments and stays, free or paid (ADR 0114, ADR 0148, ADR 0153). A service has its minutes, places and weekly hours, or is booked by the night; it may name people or rooms, each its own calendar, cost more on some days or seasons, repeat every day, week or two weeks, and take other services after it. Visitors book on its page, paid ones through the shop, with a coupon if the service takes them. The calendar is in the Shop, with a feed for the owner's calendar app; bookings are in My account, and every booking is told by e-mail.",
+  "version": "1.3.0",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
   "uses": ["published", "members", "mail", "orders", "sms"],
@@ -32,6 +32,11 @@
         { "key": "held", "label": "Held until (UTC)", "kind": "number" },
         { "key": "secret", "label": "Secret", "kind": "secret" },
         { "key": "reminded", "label": "Reminded", "kind": "boolean" },
+        { "key": "series", "label": "Series", "kind": "text" },
+        { "key": "group", "label": "Services together", "kind": "text" },
+        { "key": "part", "label": "Place in the services", "kind": "number" },
+        { "key": "line", "label": "Line of the order", "kind": "number" },
+        { "key": "pay", "label": "Where it is paid", "kind": "text" },
         { "key": "note", "label": "Note", "kind": "longtext" },
         { "key": "made", "label": "Made", "kind": "datetime" }
       ]
@@ -100,7 +105,12 @@
         { "key": "who", "label": "People or rooms, one a line: each has its own calendar (empty: one calendar)", "kind": "longtext" },
         { "key": "arrive", "label": "By the night: arrives from (such as 14:00)", "kind": "text" },
         { "key": "leave", "label": "By the night: leaves by (such as 11:00)", "kind": "text" },
-        { "key": "coupons", "label": "Visitors may type a coupon when they book", "kind": "yesno" }
+        { "key": "coupons", "label": "Visitors may type a coupon when they book", "kind": "yesno" },
+        { "key": "prices", "label": "Prices by day or season, one a line (Sat-Sun 180)", "kind": "longtext", "prices": true },
+        { "key": "repeats", "label": "Visitors may book it to repeat", "kind": "yesno" },
+        { "key": "repeat_most", "label": "Times it may repeat, at most (12)", "kind": "number" },
+        { "key": "repeat_pay", "label": "A booking that repeats is paid", "kind": "choice", "options": ["at once", "each date"] },
+        { "key": "extras", "label": "Services a visitor may add after it, one name a line", "kind": "longtext" }
       ],
       "columns": [
         { "id": "booked", "label": "Booked", "action": "booked" }
@@ -129,6 +139,10 @@
         { "key": "time", "label": "Time (leave it empty to see the free times)", "kind": "time", "when": { "field": "by", "is": ["", "time"] } },
         { "key": "until", "label": "Day you leave", "kind": "date", "required": true, "when": { "field": "by", "is": "night" } },
         { "key": "who", "label": "Person or room (leave it empty for whoever is free)", "kind": "select", "from": "who" },
+        { "key": "extra", "label": "Add a service after it (optional)", "kind": "select", "from": "extras" },
+        { "key": "extra2", "label": "And another (optional)", "kind": "select", "from": "extras" },
+        { "key": "repeat", "label": "Repeat", "kind": "select", "options": ["once", "every day", "every week", "every two weeks"], "when": { "field": "repeats", "is": "true" } },
+        { "key": "times", "label": "How many times, in all", "kind": "number", "when": { "field": "repeats", "is": "true" } },
         { "key": "name", "label": "Name", "kind": "text", "required": true },
         { "key": "email", "label": "E-mail", "kind": "email", "required": true },
         { "key": "phone", "label": "Phone", "kind": "phone", "required": true },
@@ -258,7 +272,27 @@
       "Hours of notice, at least (2; by the night, 0)": "Cu cel puțin câte ore înainte (2; pe noapte, 0)",
       "Day you leave": "Ziua plecării",
       "Person or room (leave it empty for whoever is free)": "Persoană sau cameră (las-o goală pentru oricine e liber)",
-      "Coupon code": "Codul cuponului"
+      "Coupon code": "Codul cuponului",
+      "Series": "Serie",
+      "Services together": "Servicii împreună",
+      "Place in the services": "Locul între servicii",
+      "Line of the order": "Rândul din comandă",
+      "Where it is paid": "Unde se plătește",
+      "Prices by day or season, one a line (Sat-Sun 180)": "Prețuri pe zile sau sezoane, câte unul pe rând (Sâ-Du 180)",
+      "Visitors may book it to repeat": "Vizitatorii îl pot rezerva să se repete",
+      "Times it may repeat, at most (12)": "De câte ori se poate repeta, cel mult (12)",
+      "A booking that repeats is paid": "O rezervare care se repetă se plătește",
+      "at once": "toată odată",
+      "each date": "fiecare dată pe rând",
+      "Services a visitor may add after it, one name a line": "Servicii de adăugat după el, câte un nume pe rând",
+      "Add a service after it (optional)": "Adaugă un serviciu după el (opțional)",
+      "And another (optional)": "Și încă unul (opțional)",
+      "Repeat": "Repetă",
+      "once": "o singură dată",
+      "every day": "în fiecare zi",
+      "every week": "în fiecare săptămână",
+      "every two weeks": "la două săptămâni",
+      "How many times, in all": "De câte ori, în total"
     }
   }
 }
