@@ -85,6 +85,52 @@ export function withPageWords(page: Page, texts: string[]): Page {
   return { ...page, title, description, blocks };
 }
 
+/** Where an entry's cover keeps its words, as the program names it among an entry's text fields. */
+const COVER_ALT = '@cover.alt';
+
+/** The value at a dotted key (`dates.0.place`) of an object, or undefined. */
+function at(value: unknown, key: string): unknown {
+  for (const part of key.split('.')) value = value && typeof value === 'object' ? (value as Record<string, unknown>)[part] : undefined;
+  return value;
+}
+
+/**
+ * An entry's words outside its blocks (ADR 0152 d5): its excerpt, and the
+ * type's own text fields the program names in `keys` (`client`, `photo.alt`,
+ * `dates.0.place`, `@cover.alt`). A price, a date or an address is never
+ * named, so it is never sent.
+ */
+export function entryWords(page: Page, keys: string[] = []): Place[] {
+  const out: Place[] = [];
+  if (typeof page.excerpt === 'string' && page.excerpt.trim()) out.push({ place: 'excerpt', text: page.excerpt });
+  for (const key of keys) {
+    const text = key === COVER_ALT ? at(page.cover, 'alt') : at(page.fields, key);
+    if (typeof text === 'string' && text.trim()) out.push({ place: key === COVER_ALT ? 'cover picture' : `field ${key}`, text });
+  }
+  return out;
+}
+
+/** The entry with those words replaced, in the order `entryWords` gave them; its fields are copied, never changed in place. */
+export function withEntryWords(page: Page, keys: string[], texts: string[]): Page {
+  let i = 0;
+  const out: Page = { ...page };
+  if (typeof page.excerpt === 'string' && page.excerpt.trim()) out.excerpt = texts[i++] ?? page.excerpt;
+  const fields = structuredClone(page.fields ?? {}) as Record<string, unknown>;
+  for (const key of keys) {
+    if (key === COVER_ALT) {
+      const cover = page.cover as Record<string, unknown> | undefined;
+      if (typeof cover?.alt === 'string' && cover.alt.trim()) out.cover = { ...cover, alt: texts[i++] ?? cover.alt };
+      continue;
+    }
+    const path = key.split('.');
+    const holder = (path.length > 1 ? at(fields, path.slice(0, -1).join('.')) : fields) as Record<string, unknown> | undefined;
+    const last = path.at(-1) as string;
+    if (holder && typeof holder[last] === 'string' && (holder[last] as string).trim()) holder[last] = texts[i++] ?? holder[last];
+  }
+  if (page.fields) out.fields = fields;
+  return out;
+}
+
 /** A picture of a block: where its words are, its address, and the words it has. */
 export interface Picture {
   /** The path to the picture's object in the block's content: `image`, `items.2.image`. */

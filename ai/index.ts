@@ -5,7 +5,7 @@
  * editor shows that as a change, to look at, undo or save.
  */
 import { type Ask, chosen, complete } from './providers.ts';
-import { type Block, blockPictures, blockWords, languageName, type Page, pageWords, type Place, withBlockWords, withPageWords, withPictureWords } from './words.ts';
+import { type Block, blockPictures, blockWords, entryWords, languageName, type Page, pageWords, type Place, withBlockWords, withEntryWords, withPageWords, withPictureWords } from './words.ts';
 
 type Host = import('@uhlaka/sdk').ExtensionHost;
 interface Site {
@@ -48,17 +48,23 @@ export const actions = {
   /**
    * Translates a page into its own language: the page under `ro/` comes out in
    * Romanian. Run on the main page, the editor runs it for each language, and
-   * keeps only the words each translation does not say yet (ADR 0034).
+   * keeps only the words each translation does not say yet (ADR 0034). An
+   * entry's excerpt and the type's text fields the program names in `texts`
+   * (a recipe's "Ingredients", a picture's words) are translated with it
+   * (ADR 0152 d5); its other fields are given back as they came.
    */
-  async translate(input: { page: Page; language: string; site: Site }, host: Host) {
-    const places = pageWords(input.page);
+  async translate(input: { page: Page; language: string; texts?: string[]; site: Site }, host: Host) {
+    const keys = Array.isArray(input.texts) ? input.texts.filter((k): k is string => typeof k === 'string') : [];
+    const own = pageWords(input.page);
+    const extra = entryWords(input.page, keys);
+    const places = [...own, ...extra];
     const into = languageName(input.language);
     const texts = await ask(host, 'translate', {
       system: `You translate the pages of the website "${input.site.name}" into ${into}.\n${RULES}\nTranslate the meaning, as a person who writes ${into} well would say it, not word for word. Names of the business, of people and of products stay as they are. A text already in ${into} stays as it is.`,
       prompt: `The page "${input.page.title}", place by place:\n${listed(places)}`,
       effort: 'medium',
     }, places.length);
-    return { page: withPageWords(input.page, texts) };
+    return { page: withEntryWords(withPageWords(input.page, texts.slice(0, own.length)), keys, texts.slice(own.length)) };
   },
 
   /** Writes the description search engines and link previews show, from what the page says. */
