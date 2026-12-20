@@ -1,6 +1,6 @@
 # Bookings
 
-Appointments and stays, free or paid (ADR 0114, ADR 0148).
+Appointments and stays, free or paid (ADR 0114, ADR 0148, ADR 0153).
 
 1. Turn on the shop (Settings → Shop) if any service is paid. A service with
    no price is free and needs no shop.
@@ -21,6 +21,20 @@ Appointments and stays, free or paid (ADR 0114, ADR 0148).
      or takes the first free.
    - **Visitors may type a coupon**: the block shows a Coupon field, and the shop's
      coupons lower the order.
+   - **Prices by day or season**, one rule a line: `Sat-Sun 180`,
+     `2027-06-01 to 2027-08-31 220`, `06-01 to 08-31 220` (every year),
+     `06-01 to 08-31 Sat-Sun 250`. The dearest that holds wins, else the
+     service's price; shown before booking, and counted by the shop from the
+     same rules. A stay adds each night's price.
+   - **Visitors may book it to repeat**: the block asks how often (every day,
+     week or two weeks) and how many times, up to **Times it may repeat, at
+     most** (12). Every date is held at once; taken ones are shown first, and
+     the visitor books the rest or nothing. **A booking that repeats is
+     paid** at once (one order) or each date on its own (an order each, a
+     later one waiting until a day before it).
+   - **Services a visitor may add after it**, one name a line (`Colour`):
+     the block offers two of them; they follow the service, with the same
+     person or room, and a time is offered only where all of them fit.
 4. Settings → Bookings: the time zone, the days closed, how long a paid
    booking waits for its payment, cancelling and the reminder. If you allow
    it, a visitor may also cancel a **paid** booking within the same hours and

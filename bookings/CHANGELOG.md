@@ -1,5 +1,20 @@
 # Changes
 
+## 1.3.0
+
+Bookings that repeat, take several services or cost more on some days (ADR
+0153 d1): a series every day, week or two weeks, as many times as the owner
+allows (12), every date held at once, the taken ones shown before booking
+and the rest booked or nothing, paid in one order or date by date, one page
+listing the dates, each cancelled alone or all that are left, a date paid
+at once given back alone; services the owner names added after a service,
+one after another with the same person or room, offered only where all of
+them fit, a line each on one order; prices by day of the week or by season,
+the dearest that holds, shown before booking and counted by the program from
+the same rules, a stay adding each night's price. A time now counts every
+booking that overlaps it, not only those that start then. Needs Uhlaka
+0.1.0-alpha.18.
+
 ## 1.2.0
 
 Text messages (ADR 0153 d2), through the SMS extension when it is on: the
