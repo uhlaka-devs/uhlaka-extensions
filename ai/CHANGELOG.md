@@ -1,5 +1,15 @@
 # Changes
 
+## 1.7.0
+
+Translating an entry into each language (ADR 0152 d5) translates its
+excerpt and the type's own text fields the program names (a recipe's
+"Ingredients", a picture's words, a repeating group's texts, the cover's
+words), besides its title and blocks. A number, a price, a date or an
+address is never sent to the model and comes back as it was. Needs Uhlaka
+0.1.0-alpha.18, which names those fields; with an older program the fields
+are left as they were.
+
 ## 1.6.0
 
 In conversations (ADR 0120 d7), when the program asks: a post that looks

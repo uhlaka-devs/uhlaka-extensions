@@ -7,7 +7,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseExtension } from '../uhlaka/src/core/index.ts';
+import { entryTextKeys, parseExtension } from '../uhlaka/src/core/index.ts';
 import { extensionHost } from '../uhlaka/src/site/extensions.ts';
 import { Store } from '../uhlaka/src/site/store.ts';
 import { packExtension } from '../uhlaka/tools/pack-extension.ts';
@@ -47,6 +47,20 @@ describe('the package', () => {
       expect(answer.page.title).toBe('ro:About');
       expect(called).toEqual(['https://api.anthropic.com/v1/messages']);
       expect((await store.extensionRows('ai', 'usage')).map((r) => r.action)).toEqual(['translate']);
+      // An entry's type fields that hold words are translated with it, and kept in its translation (ADR 0152 d5).
+      await store.setSite({ name: 'Oak & Co', languages: ['ro'], types: [{ name: 'Recipes', id: 'recipes', fields: [{ key: 'ingredients', label: 'Ingredients', kind: 'longtext' }, { key: 'minutes', label: 'Minutes', kind: 'number' }, { key: 'photo', label: 'Photo', kind: 'image' }] }] });
+      await store.saveEntry('recipes', { slug: 'bread', title: 'Bread', excerpt: 'Slow bread', blocks: [], fields: { ingredients: 'Flour, water', minutes: 90, photo: { src: '/media/b.jpg', alt: 'A loaf' } } });
+      const type = (await store.site()).types.find((t) => t.id === 'recipes');
+      const main = await store.entryDraft('recipes', 'bread');
+      if (!type || !main) throw new Error('the recipe was not kept');
+      const shown = await store.translateEntry('recipes', 'bread', 'ro');
+      const texts = entryTextKeys(type, main);
+      expect(texts).toEqual(['ingredients', 'photo.alt']);
+      const entry = (await host.run('ai', 'translate', { page: shown?.post, language: 'ro', texts, site })) as { page: Record<string, unknown> };
+      await store.fillEntryTranslation('recipes', 'bread', 'ro', { ...entry.page, slug: 'bread' });
+      const kept = await store.entryDraft('recipes', 'bread');
+      expect(kept?.translations?.ro).toMatchObject({ title: 'ro:Bread', excerpt: 'ro:Slow bread', values: { ingredients: 'ro:Flour, water', 'photo.alt': 'ro:A loaf' } });
+      expect(kept?.fields.minutes).toBe(90);
       // A post that insults someone is held with why, through the program's question (ADR 0120 d7).
       const talking = extensionHost(store, { fetch: async () => Response.json(claude(['abuse', 'It insults another visitor.'])) });
       try {

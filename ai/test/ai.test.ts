@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ExtensionHost } from '@uhlaka/sdk';
 import { actions } from '../index.ts';
 import { chosen, complete, hostFetch } from '../providers.ts';
-import { blockWords, languageName, pageWords, withBlockWords, withPageWords } from '../words.ts';
+import { blockWords, entryWords, languageName, pageWords, withBlockWords, withEntryWords, withPageWords } from '../words.ts';
 import { hero, text, faq, page, claude, site, ANTHROPIC } from './answers.ts';
 
 describe('the words', () => {
@@ -51,6 +51,28 @@ describe('the words', () => {
     expect(pageWords(described)[1]).toEqual({ place: 'description', text: 'Who we are' });
     expect(withPageWords(described, ['A', 'B']).description).toBe('B');
     expect(withPageWords(described, []).title).toBe('About');
+  });
+
+  test('of an entry outside its blocks are its excerpt and the type fields the program names (ADR 0152 d5)', () => {
+    const recipe = { ...page, excerpt: 'Slow bread', cover: { src: '/media/c.jpg', alt: 'A loaf' }, fields: { ingredients: 'Flour, water', minutes: 90, price: '12', photo: { src: '/media/p.jpg', alt: 'Dough' }, steps: [{ say: 'Mix' }, { say: '' }] } };
+    const keys = ['ingredients', 'photo.alt', 'steps.0.say', 'steps.1.say', 'missing', '@cover.alt'];
+    expect(entryWords(recipe, keys)).toEqual([
+      { place: 'excerpt', text: 'Slow bread' },
+      { place: 'field ingredients', text: 'Flour, water' },
+      { place: 'field photo.alt', text: 'Dough' },
+      { place: 'field steps.0.say', text: 'Mix' },
+      { place: 'cover picture', text: 'A loaf' },
+    ]);
+    const back = withEntryWords(recipe, keys, ['Pâine', 'Făină, apă', 'Aluat', 'Amestecă', 'O pâine']);
+    expect(back.excerpt).toBe('Pâine');
+    expect(back.fields).toEqual({ ingredients: 'Făină, apă', minutes: 90, price: '12', photo: { src: '/media/p.jpg', alt: 'Aluat' }, steps: [{ say: 'Amestecă' }, { say: '' }] });
+    expect(back.cover).toEqual({ src: '/media/c.jpg', alt: 'O pâine' });
+    expect(recipe.fields.ingredients).toBe('Flour, water');
+    expect(recipe.fields.steps[0]?.say).toBe('Mix');
+    // A field not named is never sent; a page has none of these.
+    expect(entryWords(recipe)).toEqual([{ place: 'excerpt', text: 'Slow bread' }]);
+    expect(entryWords(page, ['ingredients'])).toEqual([]);
+    expect(withEntryWords(page, ['ingredients'], [])).toEqual(page);
   });
 
   test('a language is named for the model', () => {
@@ -129,6 +151,26 @@ describe('with Claude', () => {
     expect(call?.body.output_config).toMatchObject({ effort: 'medium', format: { type: 'json_schema' } });
     expect(String(call?.body.system)).toContain('into Romanian');
     expect(usage).toEqual([{ action: 'translate', provider: 'Claude', model: 'claude-opus-5-5', input_tokens: 120, output_tokens: 30 }]);
+  });
+
+  test('an entry is translated with the type fields the program names, and nothing else of them (ADR 0152 d5)', async () => {
+    const { host, sent } = fakeHost(ANTHROPIC, (_u, body) => {
+      const prompt = String((body.messages as { content: string }[])[0]?.content);
+      const places = JSON.parse(prompt.slice(prompt.indexOf('['))) as { text: string }[];
+      return { body: claude(places.map((p) => `ro:${p.text}`)) };
+    });
+    const entry = { ...page, excerpt: 'Slow bread', fields: { ingredients: 'Flour, water', minutes: 90, note: 'Not named' } };
+    const { page: out } = await actions.translate({ page: entry, language: 'ro', texts: ['ingredients'], site }, host);
+    expect(out.title).toBe('ro:About');
+    expect(out.blocks[0]?.content.title).toBe('ro:Oak tables');
+    expect(out.excerpt).toBe('ro:Slow bread');
+    expect(out.fields).toEqual({ ingredients: 'ro:Flour, water', minutes: 90, note: 'Not named' });
+    const prompt = String((sent[0]?.body.messages as { content: string }[])[0]?.content);
+    expect(prompt).toContain('"field ingredients"');
+    expect(prompt).not.toContain('Not named');
+    // Without `texts` (a program before ADR 0152), the fields come back as they were.
+    const { page: older } = await actions.translate({ page: entry, language: 'ro', site }, host);
+    expect(older.fields).toEqual(entry.fields);
   });
 
   test('a block is written as the owner asks, its empty places too', async () => {
