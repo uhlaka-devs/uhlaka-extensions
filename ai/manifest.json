@@ -2,9 +2,10 @@
   "name": "ai",
   "displayName": "AI writing",
   "description": "Writes and rewrites a block's words, translates a page into its language or into every language of the site (an entry with its excerpt and its type's text fields), writes a page's description and its title for search engines, describes a block's pictures from the pictures themselves, and each picture uploaded to the library, with Claude or OpenAI. What it writes comes back as a change, to look at before saving. In conversations, it holds for the moderator a post that looks like spam or abuse, shows a visitor the questions already answered before they post theirs, and writes a summary of a long conversation for a moderator to approve.",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
+  "uhlakaMaxVersion": "2.0.0",
   "egress": ["api.anthropic.com", "api.openai.com"],
   "collections": [
     { "name": "providers", "label": "Providers", "fields": [

@@ -5,6 +5,7 @@
   "version": "1.4.0",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
+  "uhlakaMaxVersion": "2.0.0",
   "uses": ["published", "members", "mail", "orders", "sms"],
   "collections": [
     {

@@ -8,6 +8,10 @@ of quantity -1. In SmartBill and Oblio the coupon now comes before it, so it
 takes off only what is bought; a line of no product (a deposit, a form) is a
 service, out of the stock.
 
+## 1.2.2
+
+Works with Uhlaka 1.0.0-beta.1 and every 1.x (`uhlakaMaxVersion` 2.0.0, ADR 0141 d1). Before, the package said 0.2.0, and the first beta would have turned it off. Nothing else changed.
+
 ## 1.2.1
 
 FGO's test environment: ticked in the settings, the invoices are made at

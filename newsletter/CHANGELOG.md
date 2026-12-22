@@ -1,5 +1,9 @@
 # Changes
 
+## 1.1.1
+
+Works with Uhlaka 1.0.0-beta.1 and every 1.x (`uhlakaMaxVersion` 2.0.0, ADR 0141 d1). Before, the package said 0.2.0, and the first beta would have turned it off. Nothing else changed.
+
 ## 1.1.0
 
 Lists, a time and HTML (ADR 0148): the owner may name lists in Settings →

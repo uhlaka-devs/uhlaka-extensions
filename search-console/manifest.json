@@ -2,9 +2,10 @@
   "name": "search-console",
   "displayName": "Google Search Console",
   "description": "What people searched for when Google showed the site, and the pages they found: clicks, times shown and position, read from Google Search Console with a service account of yours that may read the site's property. A tab of Statistics. Nothing is sent to Google but the asking.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0",
+  "uhlakaMaxVersion": "2.0.0",
   "egress": [
     "oauth2.googleapis.com",
     "www.googleapis.com"
