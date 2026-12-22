@@ -1,5 +1,9 @@
 # Changes
 
+## 1.3.1
+
+Works with Uhlaka 1.0.0-beta.1 and every 1.x (`uhlakaMaxVersion` 2.0.0, ADR 0141 d1). Before, the package said 0.2.0, and the first beta would have turned it off. Nothing else changed.
+
 ## 1.3.0
 
 Bookings that repeat, take several services or cost more on some days (ADR
