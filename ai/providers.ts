@@ -1,8 +1,9 @@
 /**
  * One request to the model the owner chose, through the program (ADR 0027):
  * the extension has no network of its own, so every call goes by `host.fetch`,
- * to a host it declared. The answer is always a list of texts, one for each
- * place it was asked to write, in the same order.
+ * to a host it declared. The answer is a list of texts, one for each place it
+ * was asked to write, in the same order (`complete`), or JSON in a shape the
+ * action names (`completeAs`).
  */
 import Anthropic from '@anthropic-ai/sdk';
 
@@ -31,15 +32,33 @@ export interface Answer {
   output: number;
 }
 
+/** What a service said: the JSON the model wrote, not yet looked at. */
+interface Said extends Omit<Answer, 'texts'> {
+  value: unknown;
+}
+
+/** The shape of an answer, and how long it may be. */
+export interface Shape {
+  name: string;
+  schema: Record<string, unknown>;
+  maxTokens: number;
+}
+
 export const DEFAULT_MODEL = { anthropic: 'claude-opus-5-5' } as const;
 
-/** The answer's shape, the same for every service. */
-const SCHEMA = {
-  type: 'object',
-  properties: { texts: { type: 'array', items: { type: 'string' } } },
-  required: ['texts'],
-  additionalProperties: false,
-} as const;
+/** The shape of a list of texts, the same for every service. */
+const TEXTS: Shape = {
+  name: 'texts',
+  schema: {
+    type: 'object',
+    properties: { texts: { type: 'array', items: { type: 'string' } } },
+    required: ['texts'],
+    additionalProperties: false,
+  },
+  maxTokens: 16_000,
+};
+
+const MISSHAPEN = 'The model did not answer in the form it was asked for. Try again.';
 
 /** The provider the owner marked, or the first one. */
 export function chosen(rows: Record<string, unknown>[]): Provider {
@@ -55,17 +74,13 @@ export function chosen(rows: Record<string, unknown>[]): Provider {
   return { name: String(row.name ?? kind), kind, model, api_key };
 }
 
-/** The texts out of what the model wrote, or why there are none. */
-function texts(raw: string): string[] {
-  let parsed: unknown;
+/** The JSON the model wrote, or why there is none. */
+function parsedJson(raw: string): unknown {
   try {
-    parsed = JSON.parse(raw);
+    return JSON.parse(raw);
   } catch {
-    throw new Error('The model did not answer in the form it was asked for. Try again.');
+    throw new Error(MISSHAPEN);
   }
-  const list = (parsed as { texts?: unknown })?.texts;
-  if (!Array.isArray(list) || !list.every((t) => typeof t === 'string')) throw new Error('The model did not answer in the form it was asked for. Try again.');
-  return list;
 }
 
 /** A call the service refused, in its own words when it gave them. */
@@ -90,11 +105,11 @@ export function hostFetch(host: Host): typeof fetch {
   }) as typeof fetch;
 }
 
-async function anthropic(provider: Provider, ask: Ask, host: Host): Promise<Answer> {
+async function anthropic(provider: Provider, ask: Ask, shape: Shape, host: Host): Promise<Said> {
   const client = new Anthropic({ apiKey: provider.api_key, fetch: hostFetch(host), maxRetries: 2, timeout: 280_000 });
   const response = await client.beta.messages.create({
     model: provider.model,
-    max_tokens: 16000,
+    max_tokens: shape.maxTokens,
     // When the model declines, the request is run again on the fallback model Anthropic picks, in the same call.
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
@@ -110,15 +125,17 @@ async function anthropic(provider: Provider, ask: Ask, host: Host): Promise<Answ
           : ask.prompt,
       },
     ],
-    output_config: { effort: ask.effort, format: { type: 'json_schema', schema: SCHEMA } },
+    output_config: { effort: ask.effort, format: { type: 'json_schema', schema: shape.schema } },
   });
   if (response.stop_reason === 'refusal') throw new Error('The model would not write this.');
   if (response.stop_reason === 'max_tokens') throw new Error('The answer was too long for one request. Try a shorter part.');
+  // What newer models say when what they wrote never fit the shape: nothing in it can be used.
+  if ((response.stop_reason as string) === 'schema_enforcement_failed') throw new Error(MISSHAPEN);
   const text = response.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
-  return { texts: texts(text), model: response.model, input: response.usage.input_tokens, output: response.usage.output_tokens };
+  return { value: parsedJson(text), model: response.model, input: response.usage.input_tokens, output: response.usage.output_tokens };
 }
 
-async function openai(provider: Provider, ask: Ask, host: Host): Promise<Answer> {
+async function openai(provider: Provider, ask: Ask, shape: Shape, host: Host): Promise<Said> {
   const answer = await host.fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${provider.api_key}` },
@@ -133,19 +150,26 @@ async function openai(provider: Provider, ask: Ask, host: Host): Promise<Answer>
             : ask.prompt,
         },
       ],
-      response_format: { type: 'json_schema', json_schema: { name: 'texts', strict: true, schema: SCHEMA } },
+      response_format: { type: 'json_schema', json_schema: { name: shape.name, strict: true, schema: shape.schema } },
     }),
   });
   if (answer.status !== 200) throw refused('OpenAI', answer.status, answer.body);
   const parsed = JSON.parse(answer.body) as { model?: string; choices?: { message?: { content?: string | null; refusal?: string | null } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
   const message = parsed.choices?.[0]?.message;
   if (message?.refusal) throw new Error('The model would not write this.');
-  return { texts: texts(message?.content ?? ''), model: parsed.model ?? provider.model, input: parsed.usage?.prompt_tokens ?? 0, output: parsed.usage?.completion_tokens ?? 0 };
+  return { value: parsedJson(message?.content ?? ''), model: parsed.model ?? provider.model, input: parsed.usage?.prompt_tokens ?? 0, output: parsed.usage?.completion_tokens ?? 0 };
+}
+
+/** Asks the provider for JSON in the shape an action names. What is in it is the action's to check. */
+export async function completeAs(provider: Provider, ask: Ask, shape: Shape, host: Host): Promise<Said> {
+  return (provider.kind === 'openai' ? openai : anthropic)(provider, ask, shape, host);
 }
 
 /** Asks the provider, and checks that it wrote one text for each place. */
 export async function complete(provider: Provider, ask: Ask, count: number, host: Host): Promise<Answer> {
-  const answer = await (provider.kind === 'openai' ? openai : anthropic)(provider, ask, host);
-  if (answer.texts.length !== count) throw new Error(`The model wrote ${answer.texts.length} texts for ${count} places. Try again.`);
-  return answer;
+  const { value, ...said } = await completeAs(provider, ask, TEXTS, host);
+  const texts = (value as { texts?: unknown } | null)?.texts;
+  if (!Array.isArray(texts) || !texts.every((t): t is string => typeof t === 'string')) throw new Error(MISSHAPEN);
+  if (texts.length !== count) throw new Error(`The model wrote ${texts.length} texts for ${count} places. Try again.`);
+  return { ...said, texts };
 }

@@ -1,8 +1,8 @@
 {
   "name": "ai",
   "displayName": "AI writing",
-  "description": "Writes and rewrites a block's words, translates a page into its language or into every language of the site (an entry with its excerpt and its type's text fields), writes a page's description and its title for search engines, describes a block's pictures from the pictures themselves, and each picture uploaded to the library, with Claude or OpenAI. What it writes comes back as a change, to look at before saving. In conversations, it holds for the moderator a post that looks like spam or abuse, shows a visitor the questions already answered before they post theirs, and writes a summary of a long conversation for a moderator to approve.",
-  "version": "1.7.1",
+  "description": "Writes a whole site from a description of the business, to look at before taking it. Writes and rewrites a block's words, translates a page into its language or into every language of the site (an entry with its excerpt and its type's text fields), writes a page's description and its title for search engines, describes a block's pictures from the pictures themselves, and each picture uploaded to the library, with Claude or OpenAI. What it writes comes back as a change, to look at before saving. In conversations, it holds for the moderator a post that looks like spam or abuse, shows a visitor the questions already answered before they post theirs, and writes a summary of a long conversation for a moderator to approve.",
+  "version": "1.8.0",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",
@@ -37,12 +37,14 @@
     { "name": "library", "label": "Describe the library's pictures", "on": "media", "pictures": true, "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 180 },
     { "name": "check", "label": "Check a post", "reads": ["providers", "conversations"], "writes": ["usage"], "timeoutSeconds": 10 },
     { "name": "similar", "label": "Find questions already answered", "reads": ["providers", "conversations"], "writes": ["usage"], "timeoutSeconds": 10 },
-    { "name": "summary", "label": "Summarize a conversation", "reads": ["providers", "conversations"], "writes": ["usage"], "timeoutSeconds": 120 }
+    { "name": "summary", "label": "Summarize a conversation", "reads": ["providers", "conversations"], "writes": ["usage"], "timeoutSeconds": 120 },
+    { "name": "site", "label": "Write a site from its description", "reads": ["providers"], "writes": ["usage"], "timeoutSeconds": 300 }
   ],
   "answers": [
     { "question": "comment.check", "action": "check" },
     { "question": "conversation.similar", "action": "similar" },
-    { "question": "conversation.summary", "action": "summary" }
+    { "question": "conversation.summary", "action": "summary" },
+    { "question": "site.draft", "action": "site" }
   ],
   "views": [
     { "spec": "uhlaka.view/1", "id": "ai.providers", "title": "AI providers", "place": "settings", "type": "list", "collection": "providers", "fields": ["name", { "field": "kind", "display": "badge" }, "model", "api_key", "default"] },
@@ -78,7 +80,8 @@
       "Check a post": "Verifică o postare",
       "Find questions already answered": "Găsește întrebările care au deja răspuns",
       "Summarize a conversation": "Rezumă o conversație",
-      "AI in conversations": "AI în conversații"
+      "AI in conversations": "AI în conversații",
+      "Write a site from its description": "Scrie un site din descrierea lui"
     }
   }
 }
