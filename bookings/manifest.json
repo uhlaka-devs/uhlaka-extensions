@@ -2,7 +2,7 @@
   "name": "bookings",
   "displayName": "Bookings",
   "description": "Appointments and stays, free or paid (ADR 0114, ADR 0148, ADR 0153). A service has its minutes, places and weekly hours, or is booked by the night; it may name people or rooms, each its own calendar, cost more on some days or seasons, repeat every day, week or two weeks, and take other services after it. Visitors book on its page, paid ones through the shop, with a coupon if the service takes them. The calendar is in the Shop, with a feed for the owner's calendar app; bookings are in My account, and every booking is told by e-mail.",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",
@@ -39,7 +39,11 @@
         { "key": "line", "label": "Line of the order", "kind": "number" },
         { "key": "pay", "label": "Where it is paid", "kind": "text" },
         { "key": "note", "label": "Note", "kind": "longtext" },
-        { "key": "made", "label": "Made", "kind": "datetime" }
+        { "key": "made", "label": "Made", "kind": "datetime" },
+        { "key": "deposit", "label": "Deposit (percent)", "kind": "number" },
+        { "key": "rest", "label": "Order of the rest", "kind": "text" },
+        { "key": "rest_pay", "label": "Where the rest is paid", "kind": "text" },
+        { "key": "rest_paid", "label": "Rest paid", "kind": "boolean" }
       ]
     },
     {
@@ -69,7 +73,8 @@
         { "key": "text_reminder", "label": "Text the visitor a reminder, the same hours before (if they ticked the box)", "kind": "boolean", "initial": false },
         { "key": "text_cancelled", "label": "Text the visitor when a booking is cancelled (if they ticked the box)", "kind": "boolean", "initial": false },
         { "key": "text_owner", "label": "Text me, at the number in Extensions → SMS, when a booking is made", "kind": "boolean", "initial": false },
-        { "key": "feed", "label": "Address of the calendar feed, for your calendar app (clear it to make a new one; the old one stops working)", "kind": "text" }
+        { "key": "feed", "label": "Address of the calendar feed, for your calendar app (clear it to make a new one; the old one stops working)", "kind": "text" },
+        { "key": "feeds", "label": "Each person's or room's own feed, to give them (written by the site; a new address above makes new ones)", "kind": "longtext" }
       ]
     }
   ],
@@ -111,7 +116,10 @@
         { "key": "repeats", "label": "Visitors may book it to repeat", "kind": "yesno" },
         { "key": "repeat_most", "label": "Times it may repeat, at most (12)", "kind": "number" },
         { "key": "repeat_pay", "label": "A booking that repeats is paid", "kind": "choice", "options": ["at once", "each date"] },
-        { "key": "extras", "label": "Services a visitor may add after it, one name a line", "kind": "longtext" }
+        { "key": "extras", "label": "Services a visitor may add after it, one name a line", "kind": "longtext" },
+        { "key": "deposit", "label": "Deposit paid when booking, in percent (empty: the whole price)", "kind": "number" },
+        { "key": "rest_at", "label": "The rest is paid", "kind": "choice", "options": ["online, before the date", "at the place"] },
+        { "key": "rest_days", "label": "Days before the date the rest is asked for (3)", "kind": "number" }
       ],
       "columns": [
         { "id": "booked", "label": "Booked", "action": "booked" }
@@ -161,7 +169,8 @@
   "mails": [
     { "name": "booked", "subject": "Booked on {site}", "text": "Hello {name},\n\nYour booking on {site} is confirmed. Its day, time and place are on its page:\n\n{link}\n\nSee you then." },
     { "name": "cancelled", "subject": "Your booking on {site} is cancelled", "text": "Hello {name},\n\nYour booking on {site} is cancelled. You can book another time at any moment:\n\n{link}" },
-    { "name": "reminder", "subject": "Your booking on {site} is soon", "text": "Hello {name},\n\nThis is a reminder of your booking on {site}. Its day and time are on its page:\n\n{link}\n\nSee you then." }
+    { "name": "reminder", "subject": "Your booking on {site} is soon", "text": "Hello {name},\n\nThis is a reminder of your booking on {site}. Its day and time are on its page:\n\n{link}\n\nSee you then." },
+    { "name": "rest", "subject": "The rest of your booking on {site}", "text": "Hello {name},\n\nYour booking on {site} is coming up. The deposit is paid; the rest can be paid now, on its page:\n\n{link}\n\nSee you then." }
   ],
   "views": [
     { "spec": "uhlaka.view/1", "id": "bookings.calendar", "title": "Bookings", "place": "shop", "type": "calendar", "collection": "bookings", "date": "start", "name": "label", "create": false, "until": "end", "by": "who" },
@@ -242,6 +251,17 @@
       "Day": "Ziua",
       "Time (leave it empty to see the free times)": "Ora (las-o goală ca să vezi orele libere)",
       "Bookings of this visitor": "Programările vizitatorului",
+      "Deposit (percent)": "Avans (procent)",
+      "Order of the rest": "Comanda restului",
+      "Where the rest is paid": "Unde se plătește restul",
+      "Rest paid": "Rest plătit",
+      "Deposit paid when booking, in percent (empty: the whole price)": "Avans plătit la rezervare, în procente (gol: tot prețul)",
+      "The rest is paid": "Restul se plătește",
+      "online, before the date": "online, înainte de dată",
+      "at the place": "la fața locului",
+      "Days before the date the rest is asked for (3)": "Cu câte zile înainte de dată se cere restul (3)",
+      "The rest of your booking on {site}": "Restul pentru programarea ta pe {site}",
+      "Hello {name},\n\nYour booking on {site} is coming up. The deposit is paid; the rest can be paid now, on its page:\n\n{link}\n\nSee you then.": "Bună, {name},\n\nProgramarea ta pe {site} se apropie. Avansul e plătit; restul se poate plăti acum, pe pagina ei:\n\n{link}\n\nNe vedem atunci.",
       "Booked on {site}": "Programare confirmată pe {site}",
       "Hello {name},\n\nYour booking on {site} is confirmed. Its day, time and place are on its page:\n\n{link}\n\nSee you then.": "Bună, {name},\n\nProgramarea ta pe {site} este confirmată. Ziua, ora și locul sunt pe pagina ei:\n\n{link}\n\nNe vedem atunci.",
       "Your booking on {site} is cancelled": "Programarea ta pe {site} a fost anulată",
@@ -261,6 +281,7 @@
       "Visitors may cancel a paid booking themselves, within those hours, and get the money back (when the way they paid gives it back by itself)": "Vizitatorii își pot anula singuri o programare plătită, în aceleași ore, și primesc banii înapoi (când felul în care au plătit îi întoarce de la sine)",
       "Address of the calendar feed, for your calendar app (clear it to make a new one; the old one stops working)": "Adresa calendarului, pentru aplicația ta de calendar (golește-o ca să faci una nouă; cea veche nu mai merge)",
       "The calendar feed": "Calendarul pentru aplicații",
+      "Each person's or room's own feed, to give them (written by the site; a new address above makes new ones)": "Calendarul fiecărei persoane sau camere, de dat fiecăreia (scris de site; o adresă nouă mai sus le face din nou)",
       "Booked by": "Se rezervă",
       "time": "pe oră",
       "night": "pe noapte",

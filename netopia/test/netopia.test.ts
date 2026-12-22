@@ -90,6 +90,13 @@ describe('the NETOPIA extension', () => {
     expect(rows.payments![0]).toMatchObject({ ntp: '1310396', state: 'open', amount: 12550 });
   });
 
+  test('the rest of a deposit (ADR 0154 d10): one product of what is paid, never a negative one', async () => {
+    const { host, sent } = fakeHost(() => ({ body: { payment: { ntpID: '1', status: 1, paymentURL: 'https://secure.sandbox.netopia-payments.com/ui/card?p=x' }, error: { code: '101', message: '' } } }));
+    const lines = [{ name: 'Room', sku: '', price: 30000, quantity: 2, rate: 11 }, { name: 'Less the deposit paid with order 6', sku: '', price: 18000, quantity: -1, rate: 11 }];
+    await actions.pay({ ...ask, order: { ...ask.order, total: 42000, lines } }, host);
+    expect((sent[0]!.body as { order: { products: unknown } }).order.products).toEqual([{ name: 'Order 7', code: '-', category: '-', price: 420, vat: 11 }]);
+  });
+
   test('what NETOPIA refuses is said', async () => {
     const { host } = fakeHost(() => ({ status: 401, body: { error: { code: '401', message: 'Unauthorized' } } }));
     await expect(actions.pay(ask, host)).rejects.toThrow('NETOPIA answered 401: Unauthorized');

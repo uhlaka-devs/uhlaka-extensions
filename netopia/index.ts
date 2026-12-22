@@ -95,7 +95,8 @@ export function startRequest(ask: PayAsk, s: Settings, reference: string, at: Da
       currency: order.currency,
       billing: address,
       shipping: address,
-      products: order.lines.map((l) => ({ name: l.name.slice(0, 100), code: l.sku || '-', category: '-', price: amountOf(l.price * l.quantity), vat: l.rate })),
+      // A deposit deducted (ADR 0154 d10) is no product: the order is then one line of what is paid.
+      products: order.lines.some((l) => l.quantity < 0) ? [{ name: `Order ${order.number}`.slice(0, 100), code: '-', category: '-', price: amountOf(order.total), vat: order.lines[0]?.rate ?? 0 }] : order.lines.map((l) => ({ name: l.name.slice(0, 100), code: l.sku || '-', category: '-', price: amountOf(l.price * l.quantity), vat: l.rate })),
       installments: { selected: 0, available: [0] },
       data: { order: order.id },
     },
