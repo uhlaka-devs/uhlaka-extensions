@@ -16,9 +16,10 @@ this repository are ADR 0095 and ADR 0096 there.
   `CHANGELOG.md` (`bun scripts/check-changelogs.ts`). A release is the tag
   `<name>-v<version>`.
 - **Program versions (ADR 0096 d4).** `uhlakaMinVersion` is the first version
-  of the program an extension needs; the packing tool writes
-  `uhlakaMaxVersion` (the next minor while the program is 0.x) unless the
-  manifest says it.
+  of the program an extension needs; every manifest says
+  `uhlakaMaxVersion` itself: `2.0.0`, since the program keeps the extension
+  contract from 1.0.0-beta.1 until 2.0.0 (ADR 0141 d1). The packing tool of
+  an older program would write `0.2.0`, which beta 1 refuses.
 - **Signing (ADR 0096 d2).** Only the release workflow signs, with the secret
   `UHLAKA_EXTENSION_KEY`. No key file is ever committed (`*.key.json` is
   ignored).

@@ -2,9 +2,10 @@
   "name": "stripe",
   "displayName": "Stripe",
   "description": "Card payments at checkout through Stripe Checkout: the buyer pays on Stripe's page and comes back to the order, which is marked paid when Stripe confirms it. Refunds from the order, in the Orders screen. Needs a Stripe account's secret key and, for the confirmations, a webhook pointed at this site.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.16",
+  "uhlakaMaxVersion": "2.0.0",
   "egress": [
     "api.stripe.com",
     "checkout.stripe.com"

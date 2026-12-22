@@ -1,5 +1,9 @@
 # Changes
 
+## 1.1.1
+
+Works with Uhlaka 1.0.0-beta.1 and every 1.x (`uhlakaMaxVersion` 2.0.0, ADR 0141 d1). Before, the package said 0.2.0, and the first beta would have turned it off. Nothing else changed.
+
 ## 1.1.0
 
 Plans by the week, days free and a change of plan (ADR 0151 d4): a plan's

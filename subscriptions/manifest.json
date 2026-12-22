@@ -2,9 +2,10 @@
   "name": "subscriptions",
   "displayName": "Subscriptions",
   "description": "Plans that renew, sold by the shop and drawn with the site's theme (ADR 0112, ADR 0151). A plan gives its buyer a member level while it lasts; it renews every so many months or weeks, after days free when the owner gives some, by the card the provider keeps or by an order sent to the buyer to pay. Members follow, change and stop theirs; the owner sees every subscription in the Shop.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
+  "uhlakaMaxVersion": "2.0.0",
   "uses": [
     "published",
     "members",

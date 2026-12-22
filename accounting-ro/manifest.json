@@ -2,9 +2,10 @@
   "name": "accounting-ro",
   "displayName": "Romanian accounting software integration",
   "description": "Connects the shop to the owner's accounting or invoicing software in Romania, which makes the invoices: Oblio, SmartBill or FGO. The software numbers each invoice with the owner's series, keeps it and sends it to e-Factura (SPV) when the account is set so; the shop keeps its PDF on the order, for the buyer. A refund makes its storno. For Oblio: the account's e-mail and its API secret; for SmartBill: the account's e-mail and its API token; for FGO: its private key. For each: the company's CIF and the series.",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0",
+  "uhlakaMaxVersion": "2.0.0",
   "egress": [
     "www.oblio.eu",
     "ws.smartbill.ro",

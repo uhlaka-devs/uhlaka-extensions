@@ -2,9 +2,10 @@
   "name": "cargus",
   "displayName": "Cargus",
   "description": "Delivery by Cargus: its price at checkout (the owner's fixed price, or Cargus's own), Ship & Go lockers in the buyer's town, the AWB made from the order with its PDF label and cash on delivery, and the parcel followed until it is delivered, the buyer told. Needs a Cargus contract: the API key from Cargus's developer portal, and the user and password of the account.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0",
+  "uhlakaMaxVersion": "2.0.0",
   "egress": [
     "urgentcargus.azure-api.net"
   ],
