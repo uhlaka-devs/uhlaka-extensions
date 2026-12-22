@@ -26,4 +26,9 @@ this repository are ADR 0095 and ADR 0096 there.
 - **Before pushing:** `bun --cwd=uhlaka install`, `bun install`,
   `bun run check`. Tests run through `bun scripts/test.ts`, which leaves out
   the program's own.
+- **Coverage.** CI fails when the extensions' code is under 96% of its lines,
+  one file under 85%, or a file of an extension is loaded by no test
+  (`scripts/coverage.ts`). Measure it with
+  `bun scripts/test.ts --coverage --coverage-reporter=lcov --coverage-dir=coverage`,
+  then `bun run coverage`. A new extension comes with its tests.
 - **Language.** Everything here is in English.

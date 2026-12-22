@@ -4,6 +4,7 @@
  * release, and the check that each version raised says what changed.
  */
 import { describe, expect, test } from 'bun:test';
+import { check, fromLcov, sourcesOf } from '../scripts/coverage.ts';
 import { after, catalogOf, changelogProblem, changesOf, DOWNLOADS, entryOf, extensionFolders } from '../scripts/lib.ts';
 
 describe('the release', () => {
@@ -29,5 +30,26 @@ describe('the release', () => {
     const list = catalogOf([{ name: 'stripe', version: '1.10.0' }, { name: 'stripe', version: '1.9.0' }, { name: 'ai', version: '1.0.0-beta.2' }, { name: 'ai', version: '1.0.0' }]);
     expect(list).toEqual({ format: 'uhlaka.catalog/1', extensions: [{ name: 'ai', version: '1.0.0' }, { name: 'stripe', version: '1.10.0' }] });
     expect([after('1.0.0-beta.10', '1.0.0-beta.9'), after('1.0.0', '1.0.0'), after('0.9.9', '1.0.0')]).toEqual([true, false, false]);
+  });
+});
+
+describe('the coverage floor', () => {
+  test('measures each extension\'s own code and the shared courier, not tests, types, the program or the workflows\' scripts', async () => {
+    const sources = await sourcesOf();
+    expect(sources).toContain('stripe/index.ts');
+    expect(sources).toContain('courier/courier.ts');
+    expect(sources).toContain('scripts/lib.ts');
+    expect(sources.some((s) => s.startsWith('uhlaka/') || s.includes('/test/') || s.endsWith('.d.ts') || s === 'scripts/release.ts')).toBe(false);
+  });
+
+  test('fails under the whole floor, under the floor of one file, or for a file no test loaded', () => {
+    const lcov = ['SF:a/index.ts', 'LF:100', 'LH:99', 'end_of_record', 'SF:b/index.ts', 'LF:20', 'LH:16', 'end_of_record', 'SF:uhlaka/src/x.ts', 'LF:10', 'LH:0', 'end_of_record'].join('\n');
+    const measured = fromLcov(lcov, '.');
+    expect(measured.get('b/index.ts')).toEqual({ file: 'b/index.ts', covered: 16, total: 20 });
+    const sources = ['a/index.ts', 'b/index.ts', 'c/index.ts'];
+    const { lines, failures } = check(measured, sources, { lines: 96, file: 85 });
+    expect(lines.at(-1)).toContain('95.8%  115 of 120 lines');
+    expect(failures).toEqual(['c/index.ts is measured by no test', 'the extensions are at 95.8%, under 96%', 'b/index.ts is at 80.0%, under 85%']);
+    expect(check(measured, ['a/index.ts'], { lines: 96, file: 85 }).failures).toEqual([]);
   });
 });
