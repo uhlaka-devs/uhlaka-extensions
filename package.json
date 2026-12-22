@@ -7,7 +7,8 @@
   "scripts": {
     "test": "bun scripts/test.ts",
     "typecheck": "tsc --noEmit -p .",
-    "check": "bun run typecheck && bun scripts/check-changelogs.ts && bun scripts/test.ts"
+    "check": "bun run typecheck && bun scripts/check-changelogs.ts && bun scripts/test.ts",
+    "coverage": "bun scripts/coverage.ts coverage --lines=96 --file=85"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0"
