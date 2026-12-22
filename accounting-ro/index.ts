@@ -42,7 +42,8 @@ export interface Order {
   email: string;
   language: string;
   buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; company: { name: string; taxCode: string; registration: string } | null };
-  lines: { name: string; sku: string; price: number; quantity: number; rate: number }[];
+  /** A line of quantity -1 is a deposit deducted on the final invoice (ADR 0154 d10); `product` '' a line of no product (a deposit, a form). */
+  lines: { name: string; sku: string; price: number; quantity: number; rate: number; product?: string }[];
   shipping: { id: string; name: string; price: number; pickup: string };
   payment: string;
   totals: { subtotal: number; coupon?: string; discount?: number; shipping: number; total: number; vat: [number, number][] };

@@ -210,6 +210,18 @@ const pageOf = (path: 'confirm' | 'leave', row: Row): string => {
 const text = (body: string) => ({ type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: body }] }] } });
 const button = (label: string, href: string) => ({ type: 'buttons', content: { items: [{ action: { label, href } }] } });
 
+/**
+ * The member a sign-up may be kept for: the one signed in, when the address
+ * typed is their account's own; '' otherwise. A sign-up kept for a member
+ * shows in their My account with the link that manages it, so an address
+ * someone else typed is never tied to them until it is confirmed from it.
+ */
+async function ownerOf(host: Host, visitor: string | undefined, email: string): Promise<string> {
+  if (!visitor) return '';
+  const member = await host.members.get(visitor).catch(() => null);
+  return member && member.email.trim().toLowerCase() === email ? member.id : '';
+}
+
 async function subscriberBy(host: Host, email: string): Promise<Row | null> {
   return (await host.collections.find('subscribers', { where: { email }, limit: 1 })).rows[0] ?? null;
 }
@@ -263,9 +275,11 @@ export const actions = {
     if (kept?.state === 'confirmed') return answer;
     if (kept?.state === 'waiting' && Number(kept.asked) > now - AGAIN) return answer;
     const consent = `${CONSENT} (${stamp(now)} UTC, ${back})`;
+    // The member signed in owns the sign-up only when it is their account's own address: anyone may type any address.
+    const visitor = (await ownerOf(host, input.visitor?.id, email)) || (kept && kept.state !== 'left' ? String(kept.visitor ?? '') : '');
     const row: Row = kept
-      ? await host.collections.update('subscribers', String(kept.id), { state: 'waiting', name: name || String(kept.name ?? ''), language, consent, source: '', joined: stamp(now), asked: now, left: '', secret: kept.state === 'left' ? secretOf() : kept.secret, visitor: input.visitor?.id ?? kept.visitor ?? '' })
-      : await host.collections.insert('subscribers', { email, name, state: 'waiting', language, visitor: input.visitor?.id ?? '', consent, joined: stamp(now), confirmed: '', left: '', asked: now, secret: secretOf() });
+      ? await host.collections.update('subscribers', String(kept.id), { state: 'waiting', name: name || String(kept.name ?? ''), language, consent, source: '', joined: stamp(now), asked: now, left: '', secret: kept.state === 'left' ? secretOf() : kept.secret, visitor })
+      : await host.collections.insert('subscribers', { email, name, state: 'waiting', language, visitor, consent, joined: stamp(now), confirmed: '', left: '', asked: now, secret: secretOf() });
     await askToConfirm(host, row);
     return answer;
   },
@@ -285,12 +299,14 @@ export const actions = {
     if (input.method === 'POST') {
       // Every list, or the one chosen (ADR 0148).
       const only = new URLSearchParams(input.body ?? '').get('only') ?? '';
+      // Confirmed by a member signed in, from the link sent to the address: the address is theirs, and so is the sign-up.
       const kept = await host.collections.update('subscribers', String(row.id), {
         state: 'confirmed',
         confirmed: stamp(nowOf(input)),
         lists: lists.includes(only) ? only : '',
         // Someone brought from another service agrees now, by this button (ADR 0159 d3).
         ...(row.state === 'asked' ? { consent: `${CONSENT} (${stamp(nowOf(input))} UTC, by the button of the message "Keep receiving")` } : {}),
+        ...(input.visitor?.id ? { visitor: input.visitor.id } : {}),
       });
       return manage(host, input, { ...row, ...kept }, lists, [text(say(words.confirmedText, { email }))], words.confirmedTitle);
     }

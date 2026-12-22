@@ -85,18 +85,22 @@ export function invoiceOf(order: Order, s: Settings): Record<string, unknown> {
   const company = b.company && b.company.name ? b.company : null;
   const stock = Boolean(s.management);
   const vat = (rate: number) => (order.vat ? { vatPercentage: rate, vatIncluded: 1 } : { vatIncluded: 1 });
-  const products: Record<string, unknown>[] = order.lines.map((l) => ({
+  // A line of no product (a deposit, ADR 0154 d10) is a service, out of the stock.
+  const productOf = (l: Order['lines'][number]): Record<string, unknown> => ({
     name: text(l.name, 200) || `Product ${l.sku}`,
     ...(l.sku ? { code: text(l.sku, 60) } : {}),
     price: lei(l.price),
     measuringUnit: 'buc',
     quantity: l.quantity,
     ...vat(l.rate),
-    ...(stock ? { management: s.management, productType: 'Marfa' } : {}),
+    ...(stock ? (l.product === '' ? { productType: 'Serviciu' } : { management: s.management, productType: 'Marfa' }) : {}),
     save: 0,
-  }));
+  });
+  // The deposit deducted comes after the coupon, which takes off only what is above it.
+  const products: Record<string, unknown>[] = order.lines.filter((l) => l.quantity > 0).map(productOf);
   const discount = order.totals.discount ?? 0;
   if (discount > 0) products.push({ name: text(`Cupon ${order.totals.coupon ?? ''}`, 200), discount: lei(discount), discountType: 'valoric', discountAllAbove: 1 });
+  products.push(...order.lines.filter((l) => l.quantity < 0).map(productOf));
   if (order.totals.shipping > 0)
     products.push({ name: text(order.shipping.name, 200) || 'Livrare', price: lei(order.totals.shipping), measuringUnit: 'buc', quantity: 1, ...vat(deliveryRate(order)), ...(stock ? { productType: 'Serviciu' } : {}), save: 0 });
   const collect = s.collect === false ? null : collectOf(order);

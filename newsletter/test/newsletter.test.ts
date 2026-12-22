@@ -155,6 +155,33 @@ describe('a member', () => {
     expect(rows.subscribers).toEqual([]);
   });
 
+  test("an address typed while signed in is theirs only when it is their account's, or once they confirm it", async () => {
+    const { host, rows, mail } = fresh({
+      members: [
+        { id: 'v1', name: 'Ana', email: 'ana@example.com', language: 'en', levels: [] },
+        { id: 'v2', name: 'Mallory', email: 'mallory@example.com', language: 'en', levels: [] },
+      ],
+    });
+    // Someone else's address, typed by a member signed in: kept for nobody, so it never shows in their account.
+    await actions.join({ page: '/newsletter/december/', fields: { consent: true, email: 'ion@example.com' }, query: { l: 'en' }, visitor: { id: 'v2' }, now: NOW }, host);
+    expect(rows.subscribers![0]).toMatchObject({ email: 'ion@example.com', visitor: '' });
+    const link = String(mail.at(-1)!.values!.link);
+    await actions.confirm({ method: 'POST', query: params(link), body: new URLSearchParams(params(link)).toString(), now: NOW }, host);
+    expect(((await actions.mine({ visitor: 'v2', language: 'en' }, host)) as { rows: unknown[] }).rows).toEqual([]);
+    expect(await actions.data({ visitor: 'v2' }, host)).toEqual({});
+    await actions.forget({ id: 'v2' }, host);
+    expect(rows.subscribers).toHaveLength(1);
+    // Their own address: theirs at once.
+    await actions.join({ page: '/newsletter/december/', fields: { consent: true, email: 'Ana@Example.com' }, query: { l: 'en' }, visitor: { id: 'v1' }, now: NOW }, host);
+    expect(rows.subscribers!.find((r) => r.email === 'ana@example.com')).toMatchObject({ visitor: 'v1' });
+    // Another address, confirmed from its own link by the member signed in: theirs from then on.
+    await actions.join({ page: '/newsletter/december/', fields: { consent: true, email: 'ana.work@example.com' }, query: { l: 'en' }, visitor: { id: 'v1' }, now: NOW }, host);
+    const work = String(mail.at(-1)!.values!.link);
+    expect(rows.subscribers!.find((r) => r.email === 'ana.work@example.com')).toMatchObject({ visitor: '' });
+    await actions.confirm({ method: 'POST', query: params(work), body: new URLSearchParams(params(work)).toString(), visitor: { id: 'v1' }, now: NOW }, host);
+    expect(rows.subscribers!.find((r) => r.email === 'ana.work@example.com')).toMatchObject({ state: 'confirmed', visitor: 'v1' });
+  });
+
   test('the report counts those subscribed, waiting, joined and left', async () => {
     const { host } = fresh({ rows: { subscribers: [{ id: 'a', state: 'confirmed', confirmed: '2026-12-06T10:00' }, { id: 'b', state: 'waiting' }, { id: 'c', state: 'left', left: '2026-12-01T10:00' }, { id: 'd', state: 'confirmed', confirmed: '2026-01-01T10:00' }], issues: [{ id: 'i', title: 'December news', sent: 2, started: '2026-12-06T10:00' }] } });
     const report = (await actions.report({ range: 30, now: NOW }, host)) as { totals: { value: number }[]; lists: { rows: unknown[] }[] };

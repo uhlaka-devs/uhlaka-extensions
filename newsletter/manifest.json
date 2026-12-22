@@ -56,7 +56,7 @@
     }
   ],
   "actions": [
-    { "name": "join", "label": "Sign up", "uses": ["mail"], "reads": ["subscribers"], "writes": ["subscribers"] },
+    { "name": "join", "label": "Sign up", "uses": ["mail", "members"], "reads": ["subscribers"], "writes": ["subscribers"] },
     { "name": "confirm", "label": "Confirm a sign-up", "reads": ["subscribers", "settings"], "writes": ["subscribers"] },
     { "name": "leave", "label": "Leave the newsletter", "uses": ["mail"], "reads": ["subscribers", "settings"], "writes": ["subscribers"] },
     { "name": "published", "label": "Send an issue published", "uses": ["published"], "reads": ["issues", "settings"], "writes": ["issues"] },
