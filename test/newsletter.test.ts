@@ -16,6 +16,7 @@ import { EXTENSION_FORMAT, extensionAsks, parseExtension } from '../uhlaka/src/c
 import { extensionHost } from '../uhlaka/src/site/extensions.ts';
 import type { Mail } from '../uhlaka/src/site/mail.ts';
 import { startRuntime } from '../uhlaka/src/site/runtime.ts';
+import { startEditor } from '../uhlaka/src/site/server.ts';
 import { Store } from '../uhlaka/src/site/store.ts';
 import plain from '../uhlaka/styles/plain.json';
 import { packExtension } from '../uhlaka/tools/pack-extension.ts';
@@ -50,12 +51,13 @@ describe('the manifest', () => {
       ['consent', 'consent', true],
     ]);
     expect(m.views.map((v) => [v.id, v.place, v.type])).toEqual([
-      ['newsletter.subscribers', 'people', 'list'],
+      ['newsletter.subscribers', 'people', 'tabs'],
       ['newsletter.settings', 'settings', 'form'],
       ['newsletter.report', 'stats', 'report'],
     ]);
     expect(m.jobs).toEqual([
       { action: 'send', everyMinutes: 1 },
+      { action: 'ask', everyMinutes: 1 },
       { action: 'tick', everyMinutes: 60 },
     ]);
     expect(extensionAsks(m)).toMatchObject({ types: ['Newsletter'], routes: ['/_/x/newsletter/join', '/_/x/newsletter/confirm', '/_/x/newsletter/leave'] });
@@ -131,6 +133,27 @@ describe('a site with a newsletter', () => {
       expect(await (await go('POST', `${leave.pathname}${leave.search}`, { 'List-Unsubscribe': 'One-Click' })).text()).toContain('You left the newsletter');
       expect((await subscribers())[0]).toMatchObject({ email: 'ana@example.com', state: 'left', name: '' });
       expect(await store.extensionRows('newsletter', '~addresses')).toEqual([]);
+
+      // A list from another service (ADR 0159): asked once, and a subscriber only by the button.
+      const editor = await startEditor(store, { listen: false, log: () => {} });
+      const bring = (people: unknown[]) => editor.fetch(new Request('http://127.0.0.1:4321/api/extensions/newsletter/run/bring', { method: 'POST', headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: JSON.stringify({ people, file: 'audience.csv', agreed: true }) }));
+      const brought = await bring([{ email: 'dan@example.com', name: 'Dan' }, { email: 'eva@example.com' }, { email: 'ana@example.com' }]);
+      expect(await brought.json()).toMatchObject({ added: 2 });
+      expect((await subscribers()).map((r) => [r.email, r.state])).toEqual([['ana@example.com', 'left'], ['dan@example.com', 'brought'], ['eva@example.com', 'brought']]);
+      expect(await host.jobs(new Date(Date.now() + 240_000))).toContain('newsletter.ask');
+      await runtime.chores(new Date(Date.now() + 3000));
+      const keep = sent.filter((m) => m.subject === 'Do you still want the newsletter of Pottery?');
+      expect(keep.map((m) => m.to).sort()).toEqual(['dan@example.com', 'eva@example.com']);
+      const agree = new URL(/https:\/\/\S+\/confirm\S*/.exec(keep.find((m) => m.to === 'dan@example.com')!.text)![0]);
+      const yes = firstPost(await (await go('GET', `${agree.pathname}${agree.search}`)).text());
+      expect(await (await go('POST', yes.action, yes.values)).text()).toContain('You are subscribed');
+
+      await store.saveEntry(letters.id, { slug: 'january', title: 'January', date: '2026-12-06', blocks: [{ id: 'b_t2', type: 'text', content: { body: [{ type: 'paragraph', children: [{ text: 'Glazes.' }] }] } }] });
+      await store.publishEntry(letters.id, 'january');
+      await until(() => store.extensionRows('newsletter', 'issues'), (r) => r.length === 2);
+      await host.jobs(new Date(Date.now() + 400_000));
+      await runtime.chores(new Date(Date.now() + 4000));
+      expect(sent.filter((m) => m.subject === 'January').map((m) => m.to)).toEqual(['dan@example.com']);
     } finally {
       unlisten();
       host.close();

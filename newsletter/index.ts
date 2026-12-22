@@ -28,6 +28,12 @@
  *   to; an issue names the list it goes to, or goes to everyone.
  * - An issue may say **when it is sent** ("Send at"), in the settings' time
  *   zone: published before then, it waits; the time may change until then.
+ *
+ * Since 1.2.0 (ADR 0159), the owner may bring a list of people from another
+ * service. The program keeps each address so that it may be written to once:
+ * a job sends each "Keep receiving", whose page has the button that confirms,
+ * and those who do not press it in {@link ASKED_DAYS} days are forgotten.
+ * Nobody who left is ever brought back.
  */
 type Host = import('@uhlaka/sdk').ExtensionHost;
 type Entry = import('@uhlaka/sdk').TraitEntry;
@@ -115,6 +121,8 @@ const MINUTE = 60_000;
 const DAY = 86_400_000;
 /** So many messages are queued by one run of the job, each minute; the site's mail queue sends them at its own pace. */
 export const BATCH = 100;
+/** Someone brought from another service is forgotten when they have not confirmed in so many days (ADR 0159 d3). */
+export const ASKED_DAYS = 30;
 /** "Confirm" is sent again to an address that signs up again only after so long. */
 const AGAIN = 10 * MINUTE;
 /** The words the visitor agreed to, kept with their sign-up. */
@@ -256,7 +264,7 @@ export const actions = {
     if (kept?.state === 'waiting' && Number(kept.asked) > now - AGAIN) return answer;
     const consent = `${CONSENT} (${stamp(now)} UTC, ${back})`;
     const row: Row = kept
-      ? await host.collections.update('subscribers', String(kept.id), { state: 'waiting', name: name || String(kept.name ?? ''), language, consent, joined: stamp(now), asked: now, left: '', secret: kept.state === 'left' ? secretOf() : kept.secret, visitor: input.visitor?.id ?? kept.visitor ?? '' })
+      ? await host.collections.update('subscribers', String(kept.id), { state: 'waiting', name: name || String(kept.name ?? ''), language, consent, source: '', joined: stamp(now), asked: now, left: '', secret: kept.state === 'left' ? secretOf() : kept.secret, visitor: input.visitor?.id ?? kept.visitor ?? '' })
       : await host.collections.insert('subscribers', { email, name, state: 'waiting', language, visitor: input.visitor?.id ?? '', consent, joined: stamp(now), confirmed: '', left: '', asked: now, secret: secretOf() });
     await askToConfirm(host, row);
     return answer;
@@ -277,7 +285,13 @@ export const actions = {
     if (input.method === 'POST') {
       // Every list, or the one chosen (ADR 0148).
       const only = new URLSearchParams(input.body ?? '').get('only') ?? '';
-      const kept = await host.collections.update('subscribers', String(row.id), { state: 'confirmed', confirmed: stamp(nowOf(input)), lists: lists.includes(only) ? only : '' });
+      const kept = await host.collections.update('subscribers', String(row.id), {
+        state: 'confirmed',
+        confirmed: stamp(nowOf(input)),
+        lists: lists.includes(only) ? only : '',
+        // Someone brought from another service agrees now, by this button (ADR 0159 d3).
+        ...(row.state === 'asked' ? { consent: `${CONSENT} (${stamp(nowOf(input))} UTC, by the button of the message "Keep receiving")` } : {}),
+      });
       return manage(host, input, { ...row, ...kept }, lists, [text(say(words.confirmedText, { email }))], words.confirmedTitle);
     }
     const values = { s: String(row.id), k: String(row.secret) };
@@ -313,7 +327,7 @@ export const actions = {
     if (input.method === 'GET' && row.state === 'confirmed' && lists.length) return manage(host, input, row, lists, [text(say(words.leaveText, { email }))], words.changedTitle);
     if (input.method === 'POST') {
       // Only the address and the day are kept, so the owner sees who left; the address may no longer be written to.
-      await host.collections.update('subscribers', String(row.id), { state: 'left', name: '', visitor: '', consent: '', lists: '', left: stamp(nowOf(input)), secret: secretOf() });
+      await host.collections.update('subscribers', String(row.id), { state: 'left', name: '', visitor: '', consent: '', lists: '', source: '', left: stamp(nowOf(input)), secret: secretOf() });
       await host.mail.forget(email).catch(() => {});
       return { page: { title: words.leftTitle, blocks: [text(say(words.leftText, { email })), button(words.backButton, '/')] } };
     }
@@ -387,11 +401,56 @@ export const actions = {
     await host.collections.update('issues', String(issue.id), { cursor: rows.length ? String(rows.at(-1)!.id) : issue.cursor, sent, failed, ...(done ? { state: 'sent', finished: stamp(now) } : {}) });
   },
 
+  /**
+   * People brought from another service (ADR 0159), at most 500 at a time:
+   * those not known yet wait to be asked. Someone subscribed or waiting stays
+   * as they are; one who left is not brought back, and their address is
+   * forgotten again.
+   */
+  async bring(input: { people?: unknown; file?: unknown; at?: unknown; now?: unknown }, host: Host) {
+    const site = await host.site();
+    const spoken = [site.language, ...site.languages];
+    const day = stamp(nowOf(input)).slice(0, 10);
+    const file = String(input.file ?? '').trim().slice(0, 120);
+    let added = 0;
+    for (const person of (Array.isArray(input.people) ? input.people : []) as Record<string, unknown>[]) {
+      const email = String(person?.email ?? '').trim().toLowerCase();
+      if (!isEmail(email)) continue;
+      const kept = await subscriberBy(host, email);
+      if (kept) {
+        if (kept.state === 'left') await host.mail.forget(email).catch(() => {});
+        continue;
+      }
+      const language = spoken.find((l) => l === person.language || l === String(person.language ?? '').split('-')[0]) ?? site.language;
+      const since = String(person.since ?? '').slice(0, 40);
+      await host.collections.insert('subscribers', { email, name: String(person.name ?? '').slice(0, 80), state: 'brought', language, visitor: '', source: `${file || 'a list'}, ${day}${since ? ` (there since ${since})` : ''}`, consent: '', joined: stamp(nowOf(input)), confirmed: '', left: '', asked: 0, secret: secretOf() });
+      added++;
+    }
+    return { added };
+  },
+
+  /** Each minute, once no issue is being sent: "Keep receiving" to the next people brought. The program lets each be written to once. */
+  async ask(input: { now?: unknown; at?: unknown }, host: Host) {
+    const { rows } = await host.collections.find('subscribers', { where: { state: 'brought' }, order: 'id', limit: BATCH });
+    if (!rows.length || (await host.collections.find('issues', { where: { state: 'sending' }, limit: 0 })).count) return;
+    for (const row of rows) {
+      try {
+        await host.mail.send(String(row.email), 'keep', { link: pageOf('confirm', row), name: String(row.name ?? ''), unsubscribe: pageOf('leave', row) });
+      } catch (error) {
+        // Already asked, by a run that was stopped before it could say so: they wait like the others. Anything else (no address of the site yet) is tried again.
+        if (!(error instanceof Error && error.message.includes('written to once'))) return;
+      }
+      await host.collections.update('subscribers', String(row.id), { state: 'asked', asked: nowOf(input) });
+    }
+  },
+
   /** Every hour: a sign-up not confirmed within the days set is forgotten, with its address. */
   async tick(input: { now?: unknown; at?: unknown }, host: Host) {
     const { days } = await settingsOf(host);
     const { rows } = await host.collections.find('subscribers', { where: { state: 'waiting', asked: { lt: nowOf(input) - days * DAY } }, limit: 200 });
-    for (const row of rows) {
+    // Those brought from another service have longer: they did not just ask for it (ADR 0159 d3).
+    const asked = await host.collections.find('subscribers', { where: { state: 'asked', asked: { lt: nowOf(input) - ASKED_DAYS * DAY } }, limit: 200 });
+    for (const row of [...rows, ...asked.rows]) {
       await host.collections.delete('subscribers', String(row.id));
       await host.mail.forget(String(row.email)).catch(() => {});
     }
@@ -417,7 +476,7 @@ export const actions = {
       rows: rows.map((row) => {
         const email = String(row.email);
         const lists = all.length && row.state === 'confirmed' ? ` ${say(words.listsText, { lists: listsOf(row, all).join(', ') })}` : '';
-        const state = (row.state === 'confirmed' ? say(words.stateConfirmed, { email }) : row.state === 'waiting' ? say(words.stateWaiting, { email }) : words.stateLeft) + lists;
+        const state = (row.state === 'confirmed' ? say(words.stateConfirmed, { email }) : row.state === 'left' ? words.stateLeft : say(words.stateWaiting, { email })) + lists;
         return { title: email, state, progress: null, href: row.state === 'confirmed' ? pageOf('leave', row) : '' };
       }),
       empty: words.none,
@@ -429,7 +488,7 @@ export const actions = {
     const rows = await mineOf(host, input.visitor);
     if (!rows.length) return {};
     const all = (await settingsOf(host)).lists;
-    return { newsletter: rows.map((r) => ({ email: r.email, name: r.name, state: r.state, ...(all.length && r.state === 'confirmed' ? { lists: listsOf(r, all) } : {}), language: r.language, consent: r.consent, signedUp: r.joined, confirmed: r.confirmed, left: r.left })) };
+    return { newsletter: rows.map((r) => ({ email: r.email, name: r.name, state: r.state, ...(all.length && r.state === 'confirmed' ? { lists: listsOf(r, all) } : {}), language: r.language, consent: r.consent, ...(r.source ? { broughtFrom: r.source } : {}), signedUp: r.joined, confirmed: r.confirmed, left: r.left })) };
   },
 
   /** The column Sent of the issues' list. */
@@ -451,9 +510,10 @@ export const actions = {
     const now = typeof input.now === 'number' ? input.now : Date.now();
     const days = input.range === 'today' ? 0 : Number(input.range) || 30;
     const since = days === 0 ? new Date(now).toISOString().slice(0, 10) : stamp(now - days * DAY);
-    const [confirmed, waiting, joined, left, issues] = await Promise.all([
+    const [confirmed, waiting, brought, joined, left, issues] = await Promise.all([
       host.collections.find('subscribers', { where: { state: 'confirmed' }, limit: 0 }),
       host.collections.find('subscribers', { where: { state: 'waiting' }, limit: 0 }),
+      host.collections.find('subscribers', { where: { state: { in: ['brought', 'asked'] } }, limit: 0 }),
       host.collections.find('subscribers', { where: { state: 'confirmed', confirmed: { gte: since } }, limit: 0 }),
       host.collections.find('subscribers', { where: { state: 'left', left: { gte: since } }, limit: 0 }),
       host.collections.find('issues', { order: '-started', limit: 20 }),
@@ -466,6 +526,7 @@ export const actions = {
       totals: [
         { label: 'Subscribed', value: confirmed.count },
         { label: 'Waiting to confirm', value: waiting.count },
+        ...(brought.count ? [{ label: 'Brought from a list, not confirmed yet', value: brought.count }] : []),
         { label: 'Joined in this time', value: joined.count },
         { label: 'Left in this time', value: left.count },
       ],
