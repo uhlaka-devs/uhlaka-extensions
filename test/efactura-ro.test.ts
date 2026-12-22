@@ -104,7 +104,9 @@ describe('packed and run by the program', () => {
       const invoice = (await shown()) as NonNullable<Awaited<ReturnType<typeof shown>>>;
       expect(invoice.sent).toEqual([expect.objectContaining({ extension: 'efactura-ro', place: 'e-Factura (ANAF)', state: 'sending' })]);
 
-      // The queued upload, as the clock runs it.
+      // The queued upload, as the clock runs it: once what the extension wrote on hearing of the
+      // invoice is kept (an action's writes are committed when it returns, after the order shows it).
+      for (let i = 0; i < 300 && !(await store.extensionRows('efactura-ro', 'sent')).length; i++) await Bun.sleep(20);
       await host.run('efactura-ro', 'upload', { input: { invoice: invoice.id }, tries: 0 });
       expect(out[0]?.url).toBe('https://api.anaf.ro/test/FCTEL/rest/uploadb2c?standard=UBL&cif=12345674');
       const sentFile = out[0]?.body ?? '';

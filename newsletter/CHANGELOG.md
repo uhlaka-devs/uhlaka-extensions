@@ -1,5 +1,12 @@
 # Changes
 
+## 1.1.2
+
+An address is kept for a member signed in only when it is their account's
+own, or once they confirm it from the link sent to it, signed in. Before, an
+address typed by a member signed in was tied to their account even when it
+was someone else's.
+
 ## 1.1.1
 
 Works with Uhlaka 1.0.0-beta.1 and every 1.x (`uhlakaMaxVersion` 2.0.0, ADR 0141 d1). Before, the package said 0.2.0, and the first beta would have turned it off. Nothing else changed.
