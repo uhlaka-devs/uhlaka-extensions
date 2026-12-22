@@ -44,6 +44,9 @@ Appointments and stays, free or paid (ADR 0114, ADR 0148, ADR 0153).
    feed**. Add it to your calendar app (Google Calendar, Apple Calendar,
    Outlook) as a calendar "from the internet" to see every booking there.
    Keep it private; clear it and a new one is made.
+   Below it, **a feed for each person or room**: one line each, with its own
+   address, holding only that person's or room's bookings, to give each
+   person the calendar of their own work. Each address is private too.
 
 The block **Book** is on every service's page. A visitor picks a day and a
 time; left without a time, or with one that is taken, they are shown the

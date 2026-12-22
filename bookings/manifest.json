@@ -2,7 +2,7 @@
   "name": "bookings",
   "displayName": "Bookings",
   "description": "Appointments and stays, free or paid (ADR 0114, ADR 0148, ADR 0153). A service has its minutes, places and weekly hours, or is booked by the night; it may name people or rooms, each its own calendar, cost more on some days or seasons, repeat every day, week or two weeks, and take other services after it. Visitors book on its page, paid ones through the shop, with a coupon if the service takes them. The calendar is in the Shop, with a feed for the owner's calendar app; bookings are in My account, and every booking is told by e-mail.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
   "uses": ["published", "members", "mail", "orders", "sms"],
@@ -68,7 +68,8 @@
         { "key": "text_reminder", "label": "Text the visitor a reminder, the same hours before (if they ticked the box)", "kind": "boolean", "initial": false },
         { "key": "text_cancelled", "label": "Text the visitor when a booking is cancelled (if they ticked the box)", "kind": "boolean", "initial": false },
         { "key": "text_owner", "label": "Text me, at the number in Extensions → SMS, when a booking is made", "kind": "boolean", "initial": false },
-        { "key": "feed", "label": "Address of the calendar feed, for your calendar app (clear it to make a new one; the old one stops working)", "kind": "text" }
+        { "key": "feed", "label": "Address of the calendar feed, for your calendar app (clear it to make a new one; the old one stops working)", "kind": "text" },
+        { "key": "feeds", "label": "Each person's or room's own feed, to give them (written by the site; a new address above makes new ones)", "kind": "longtext" }
       ]
     }
   ],
@@ -260,6 +261,7 @@
       "Visitors may cancel a paid booking themselves, within those hours, and get the money back (when the way they paid gives it back by itself)": "Vizitatorii își pot anula singuri o programare plătită, în aceleași ore, și primesc banii înapoi (când felul în care au plătit îi întoarce de la sine)",
       "Address of the calendar feed, for your calendar app (clear it to make a new one; the old one stops working)": "Adresa calendarului, pentru aplicația ta de calendar (golește-o ca să faci una nouă; cea veche nu mai merge)",
       "The calendar feed": "Calendarul pentru aplicații",
+      "Each person's or room's own feed, to give them (written by the site; a new address above makes new ones)": "Calendarul fiecărei persoane sau camere, de dat fiecăreia (scris de site; o adresă nouă mai sus le face din nou)",
       "Booked by": "Se rezervă",
       "time": "pe oră",
       "night": "pe noapte",

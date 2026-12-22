@@ -1,5 +1,11 @@
 # Changes
 
+## 1.4.0
+
+A calendar feed for each person or room (ADR 0154 d9): Settings → Bookings
+lists one private address for each, holding only their bookings, its name
+the site's and the person's; the whole feed stays as it was.
+
 ## 1.3.0
 
 Bookings that repeat, take several services or cost more on some days (ADR

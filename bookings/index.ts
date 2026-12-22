@@ -366,6 +366,8 @@ interface Settings {
   textOwner: boolean;
   /** The calendar feed's address, with its secret (ADR 0148); '' until the clock makes one. */
   feed: string;
+  /** Each person's or room's feed, one a line (ADR 0154 d9), as the clock last wrote them. */
+  feeds: string;
 }
 
 const bounded = (value: unknown, fallback: number, min: number, max: number): number => {
@@ -389,6 +391,7 @@ async function settingsOf(host: Host): Promise<Settings> {
     textCancelled: row?.text_cancelled === true,
     textOwner: row?.text_owner === true,
     feed: typeof row?.feed === 'string' ? row.feed.trim() : '',
+    feeds: typeof row?.feeds === 'string' ? row.feeds : '',
   };
 }
 
@@ -1007,9 +1010,36 @@ async function retake(host: Host, row: Row, entry: Entry | undefined): Promise<R
 /** The secret of the feed's address. */
 const feedKeyOf = (feed: string): string => /[?&]k=([A-Za-z0-9_-]{16,})/.exec(feed)?.[1] ?? '';
 
+/**
+ * The secret of one person's or room's feed (ADR 0154 d9): made from the
+ * owner's secret and the name, so it shows that calendar alone and never
+ * leads back to the owner's; a new address for the owner makes new ones.
+ */
+async function personKeyOf(key: string, who: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`uhlaka-bookings-person\n${key}\n${who}`)));
+  return btoa(String.fromCharCode(...digest.slice(0, 18))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * Each person's or room's feed (ADR 0154 d9), one a line (`Maria: https://…`),
+ * written in the settings beside the owner's whenever the people or the
+ * owner's address change, for the owner to give each their own.
+ */
+async function personFeeds(host: Host, settings: Settings, feed: string): Promise<void> {
+  const key = feedKeyOf(feed);
+  if (!key) return;
+  const people = [...new Set((await host.entries('service')).flatMap((e) => serviceOf(e).people))].slice(0, 50);
+  const lines: string[] = [];
+  for (const who of people) lines.push(`${who}: ${feed.replace(/[?#].*$/, '')}?who=${encodeURIComponent(who)}&p=${await personKeyOf(key, who)}`);
+  const text = lines.join('\n');
+  if (text === settings.feeds) return;
+  const [row] = await host.collections.list('settings');
+  if (row) await host.collections.update('settings', String(row.id), { feeds: text });
+}
+
 /** Writes the feed's address in the settings when it has none: the owner clears it to make a new one, and the old stops. */
 async function feedAddress(host: Host, settings: Settings): Promise<void> {
-  if (feedKeyOf(settings.feed)) return;
+  if (feedKeyOf(settings.feed)) return personFeeds(host, settings, settings.feed);
   const site = await host.site();
   let origin = '';
   try {
@@ -1021,6 +1051,7 @@ async function feedAddress(host: Host, settings: Settings): Promise<void> {
   const [row] = await host.collections.list('settings');
   if (row) await host.collections.update('settings', String(row.id), { feed });
   else await host.collections.insert('settings', { zone: settings.zone, closed: '', hold_minutes: settings.hold, cancel: settings.cancel, cancel_hours: settings.cancelHours, cancel_paid: settings.cancelPaid, remind: settings.remind, remind_hours: settings.remindHours, feed });
+  await personFeeds(host, { ...settings, feeds: '' }, feed);
 }
 
 /** A text of an event, as iCal writes one: `\`, `;`, `,` and new lines escaped. */
@@ -1404,15 +1435,19 @@ export const actions = {
    * The owner's calendar feed (iCal, RFC 5545), at the address Settings →
    * Bookings shows: every booking not cancelled from a month ago on, each an
    * event in UTC with the service, the person or room, who booked and how to
-   * reach them. Found only by its secret; a wrong one finds nothing.
+   * reach them. Found only by its secret; a wrong one finds nothing. With
+   * `who` and its own secret `p` (ADR 0154 d9), one person's or room's
+   * bookings alone.
    */
   async calendar(input: Posted & { now?: number }, host: Host) {
     const settings = await settingsOf(host);
     const asked = input.query?.k ?? '';
     const key = feedKeyOf(settings.feed);
-    if (!key || !asked || asked !== key) return { status: 404, body: 'not found\n' };
+    const who = String(input.query?.who ?? '').slice(0, 200);
+    const person = key && who && input.query?.p ? (await personKeyOf(key, who)) === input.query.p : false;
+    if (!key || (!person && (!asked || asked !== key))) return { status: 404, body: 'not found\n' };
     const now = typeof input.now === 'number' ? input.now : Date.now();
-    const { rows } = await host.collections.find('bookings', { where: { state: { ne: 'cancelled' }, at: { gte: now - 31 * DAY } }, order: 'at', limit: 500 });
+    const { rows } = await host.collections.find('bookings', { where: { state: { ne: 'cancelled' }, at: { gte: now - 31 * DAY }, ...(person ? { who } : {}) }, order: 'at', limit: 500 });
     const site = await host.site().catch(() => ({ name: 'Bookings', url: '' }));
     let domain = 'uhlaka';
     try {
@@ -1420,7 +1455,7 @@ export const actions = {
     } catch {
       // No address set.
     }
-    return { status: 200, headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store' }, body: icalOf(rows, settings, site.name, domain, now) };
+    return { status: 200, headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store' }, body: icalOf(rows, settings, person ? `${site.name} · ${who}` : site.name, domain, now) };
   },
 
   /** A visitor who removed their account (ADR 0064 d6): nothing of theirs is kept, nor their address. */

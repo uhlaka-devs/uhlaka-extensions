@@ -338,6 +338,33 @@ describe('the owner’s calendar feed', () => {
   });
 });
 
+describe('a feed for each person or room (ADR 0154 d9)', () => {
+  test('written beside the owner\'s; each shows that calendar alone, by a secret that does not lead to the owner\'s', async () => {
+    const { host, rows } = fresh({ entries: { service: [SALON] } });
+    await book(host, '/services/cut/', { date: '2026-12-08', time: '10:00', who: 'Maria', name: 'Ana' });
+    await book(host, '/services/cut/', { date: '2026-12-08', time: '11:00', who: 'Ana', name: 'Dan' });
+    await actions.tick({ now: NOW }, host);
+    const feeds = String(rows.settings![0]!.feeds).split('\n');
+    const maria = feeds.find((l) => l.startsWith('Maria: '))!.slice('Maria: '.length);
+    expect(maria).toMatch(/^https:\/\/example\.com\/_\/x\/bookings\/calendar\?who=Maria&p=[A-Za-z0-9_-]{24}$/);
+    const owner = new URL(String(rows.settings![0]!.feed)).searchParams.get('k')!;
+    const p = new URL(maria).searchParams.get('p')!;
+    expect(p).not.toBe(owner);
+    const answer = (await actions.calendar({ query: { who: 'Maria', p }, now: NOW }, host)) as { body: string };
+    expect(answer.body).toContain('Cut · Maria · Ana');
+    expect(answer.body).not.toContain('Dan');
+    expect(answer.body).toMatch(/X-WR-CALNAME:.* · Maria · Bookings/);
+    // Another name with Maria's secret finds nothing; so does a secret given as the owner's.
+    expect(await actions.calendar({ query: { who: 'Ana', p }, now: NOW }, host)).toEqual({ status: 404, body: 'not found\n' });
+    expect(await actions.calendar({ query: { k: p }, now: NOW }, host)).toEqual({ status: 404, body: 'not found\n' });
+    // A new address for the owner makes new ones.
+    rows.settings![0]!.feed = '';
+    await actions.tick({ now: NOW }, host);
+    expect(await actions.calendar({ query: { who: 'Maria', p }, now: NOW }, host)).toEqual({ status: 404, body: 'not found\n' });
+    expect(String(rows.settings![0]!.feeds)).not.toContain(p);
+  });
+});
+
 describe('text messages (ADR 0153 d2)', () => {
   const texting = { id: 's', zone: 'Europe/Bucharest', closed: '', hold_minutes: 30, cancel: true, cancel_hours: 24, remind: false, remind_hours: 24, text_booked: true, text_reminder: true, text_cancelled: true, text_owner: true };
 
