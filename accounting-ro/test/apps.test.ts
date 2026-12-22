@@ -10,6 +10,7 @@ import { actions } from '../index.ts';
 import { codeOf, hashOf, limits, invoiceOf as fgoInvoice, stornoOf as fgoStorno } from '../fgo.ts';
 import { paymentOf, invoiceOf as sbInvoice, stornoOf as sbStorno, taxName } from '../smartbill.ts';
 import { account, anOrder } from './answers.ts';
+import { invoiceOf as oblioInvoice } from '../oblio.ts';
 
 const smartbillAccount = { ...account, app: 'smartbill', secret: 'tok3n' };
 const fgoAccount = { ...account, app: 'fgo', email: '', secret: 'PRIVATEKEY', storno_series: 'STF' };
@@ -218,5 +219,33 @@ describe('FGO', () => {
     const half = courierHost({ ...fgoAccount, secret: '' }, fgoReplies());
     await expect(actions.make({ question: 'invoice.make', order: anOrder() }, half.host)).rejects.toThrow("FGO: the API's private key is missing");
     expect(half.calls).toEqual([]);
+  });
+});
+
+describe('a deposit and its rest (ADR 0154 d10)', () => {
+  // The rest of a stay: the room, the coupon on it, the deposit paid with order 6 taken off at its rate; nothing sent.
+  const rest = anOrder({
+    lines: [
+      { name: 'Camera', sku: '', price: 30000, quantity: 2, rate: 11, product: 'rooms/sea' },
+      { name: 'Scădere avans plătit cu comanda 6', sku: '', price: 16200, quantity: -1, rate: 11, product: '' },
+    ],
+    shipping: { id: '', name: '', price: 0, pickup: '' },
+    totals: { subtotal: 43800, coupon: 'TEN', discount: 6000, shipping: 0, total: 37800, vat: [[11, 3746]] },
+  });
+
+  test('SmartBill and Oblio: the coupon on what is bought, the deposit after it, a service out of the stock', () => {
+    const sb = sbInvoice(rest, { ...smartbillAccount, management: 'Depozit' } as never).products as Record<string, unknown>[];
+    expect(sb.map((p) => [p.name, p.quantity ?? null, p.numberOfItems ?? null])).toEqual([
+      ['Camera', 2, null],
+      ['Cupon TEN', null, 1],
+      ['Scădere avans plătit cu comanda 6', -1, null],
+    ]);
+    expect(sb[2]).toMatchObject({ price: 162, isService: true });
+    expect(sb[2]!.warehouseName).toBeUndefined();
+    expect(sb[0]).toMatchObject({ warehouseName: 'Depozit', isService: false });
+    const ob = oblioInvoice(rest, { ...account, management: 'Depozit' } as never).products as Record<string, unknown>[];
+    expect(ob.map((p) => p.name)).toEqual(['Camera', 'Cupon TEN', 'Scădere avans plătit cu comanda 6']);
+    expect(ob[2]).toMatchObject({ quantity: -1, price: 162, productType: 'Serviciu' });
+    expect(ob[2]!.management).toBeUndefined();
   });
 });

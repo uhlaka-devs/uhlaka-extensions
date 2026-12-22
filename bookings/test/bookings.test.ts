@@ -578,3 +578,53 @@ describe('a price by day or season', () => {
     expect(moved).toEqual(['make services/inn ×2 nights of Thu 17 Dec, Sun 20 Dec on 2026-12-17,2026-12-20 + services/inn ×2 nights of Fri 18 Dec, Sat 19 Dec on 2026-12-18,2026-12-19']);
   });
 });
+
+describe('a deposit (ADR 0154 d10)', () => {
+  const PAID_DEPOSIT: TraitEntry = { ...YOGA, slug: 'massage', address: '/services/massage/', title: 'Massage', fields: { minutes: 60, hours: 'Mon-Fri 09:00-17:00', deposit: 30, rest_days: 2 } };
+  const AT_PLACE: TraitEntry = { ...PAID_DEPOSIT, slug: 'sauna', address: '/services/sauna/', title: 'Sauna', fields: { ...PAID_DEPOSIT.fields, rest_at: 'at the place' } };
+  const open = async (host: ReturnType<typeof fresh>['host'], row: Record<string, unknown>) => (await actions.cancel({ method: 'GET', query: { b: String(row.id), s: String(row.secret) }, now: NOW }, host)) as Record<string, any>;
+  const said = (page: Record<string, any>) => page.page.blocks.map((b: any) => b.content.body?.[0]?.children?.[0]?.text ?? b.content.items?.[0]?.action?.label);
+
+  test('the order holds the deposit; the rest is made the days before, the visitor sent the booking’s page, which offers to pay it; paid, paid in full', async () => {
+    const { host, rows, orders, moved, mail } = fresh({ entries: { service: [PAID_DEPOSIT] } });
+    await book(host, '/services/massage/', { date: '2026-12-15', time: '10:00' });
+    expect(moved).toEqual(['make services/massage Tuesday 15 December, 10:00 on 2026-12-15 deposit 30%']);
+    expect(rows.bookings![0]).toMatchObject({ order: 'made-1', deposit: 30, rest: '', rest_paid: false });
+    orders[0]!.state = 'paid';
+    await actions.paid({ id: 'made-1' }, host);
+    const row = rows.bookings![0]!;
+    expect(said(await open(host, row))).toContain('A deposit of 30% is paid; the rest is paid later.');
+    // Three days before: not yet. Two days before: the rest made, untold by the program, the visitor sent the page.
+    await actions.tick({ now: Date.parse('2026-12-12T08:00:00Z') }, host);
+    expect(moved.filter((m) => m.startsWith('rest'))).toEqual([]);
+    await actions.tick({ now: Date.parse('2026-12-13T08:00:00Z') }, host);
+    expect(moved.filter((m) => m.startsWith('rest'))).toEqual(['rest made-1 untold']);
+    expect(rows.bookings![0]).toMatchObject({ rest: 'made-1-rest', rest_pay: '/_/order/made-1-rest' });
+    expect(mail.at(-1)).toEqual({ id: 'ana@example.com', message: 'rest', values: { link: `/_/x/bookings/cancel?b=${row.id}&s=${row.secret}`, name: 'Ana Pop' } });
+    // Once.
+    await actions.tick({ now: Date.parse('2026-12-13T08:05:00Z') }, host);
+    expect(moved.filter((m) => m.startsWith('rest'))).toHaveLength(1);
+    orders[1]!.totals = { total: 3500 };
+    orders[1]!.currency = 'RON';
+    const due = said(await open(host, row));
+    expect(due.join('|')).toMatch(/Left to pay: RON\s35\.00\./);
+    expect(due).toContain('Pay the rest');
+    orders[1]!.state = 'paid';
+    await actions.paid({ id: 'made-1-rest' }, host);
+    expect(rows.bookings![0]).toMatchObject({ state: 'confirmed', rest_paid: true });
+    expect(said(await open(host, row))).toContain('Paid in full.');
+    // Told once, when the deposit was paid.
+    expect(mail.filter((m) => m.message === 'booked')).toHaveLength(1);
+  });
+
+  test('at the place: the rest made untold, for the owner to mark paid', async () => {
+    const { host, rows, orders, moved, mail } = fresh({ entries: { service: [AT_PLACE] } });
+    await book(host, '/services/sauna/', { date: '2026-12-15', time: '10:00' });
+    orders[0]!.state = 'paid';
+    await actions.paid({ id: 'made-1' }, host);
+    await actions.tick({ now: Date.parse('2026-12-13T08:00:00Z') }, host);
+    expect(moved.at(-1)).toBe('rest made-1 untold');
+    expect(rows.bookings![0]).toMatchObject({ rest: 'made-1-rest', rest_pay: '' });
+    expect(mail.some((m) => m.message === 'rest')).toBe(false);
+  });
+});

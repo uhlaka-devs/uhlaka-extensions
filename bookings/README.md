@@ -35,6 +35,14 @@ Appointments and stays, free or paid (ADR 0114, ADR 0148, ADR 0153).
    - **Services a visitor may add after it**, one name a line (`Colour`):
      the block offers two of them; they follow the service, with the same
      person or room, and a time is offered only where all of them fit.
+   - **Deposit paid when booking, in percent**: the visitor pays only that
+     part (of one date with its added services, or of a stay; a series is
+     paid whole). **The rest is paid** online, before the date, or at the
+     place; **Days before the date the rest is asked for** (3). Then the shop
+     makes an order of the rest, the whole less the deposit, so its invoice
+     deducts the deposit. Online, the visitor is e-mailed their booking's
+     page, which shows what is left and a button to pay it; at the place,
+     mark that order paid in Shop → Orders when you take the money.
 4. Settings → Bookings: the time zone, the days closed, how long a paid
    booking waits for its payment, cancelling and the reminder. If you allow
    it, a visitor may also cancel a **paid** booking within the same hours and

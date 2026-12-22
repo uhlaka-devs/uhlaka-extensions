@@ -62,7 +62,8 @@ export function invoiceOf(order: Order, s: Settings): Record<string, unknown> {
   const company = b.company && b.company.name ? b.company : null;
   const currency = order.currency || 'RON';
   const vat = (rate: number) => (order.vat ? { taxName: taxName(rate), taxPercentage: rate } : { taxPercentage: 0 });
-  const products: Record<string, unknown>[] = order.lines.map((l) => ({
+  // A line of no product (a deposit, ADR 0154 d10) is a service, out of the stock.
+  const productOf = (l: Order['lines'][number]): Record<string, unknown> => ({
     name: text(l.name, 200) || `Product ${l.sku}`,
     ...(l.sku ? { code: text(l.sku, 60) } : {}),
     isDiscount: false,
@@ -72,17 +73,21 @@ export function invoiceOf(order: Order, s: Settings): Record<string, unknown> {
     price: lei(l.price),
     isTaxIncluded: true,
     ...vat(l.rate),
-    ...(s.management ? { warehouseName: s.management } : {}),
-    isService: false,
+    ...(s.management && l.product !== '' ? { warehouseName: s.management } : {}),
+    isService: l.product === '',
     saveToDb: false,
-  }));
+  });
+  // The deposit deducted comes after the coupon, which takes off only what is bought.
+  const bought = order.lines.filter((l) => l.quantity > 0);
+  const deducted = order.lines.filter((l) => l.quantity < 0);
+  const products: Record<string, unknown>[] = bought.map(productOf);
   const discount = order.totals.discount ?? 0;
   const firstRate = order.vat ? (order.totals.vat[0]?.[0] ?? 0) : 0;
   if (discount > 0)
     products.push({
       name: text(`Cupon ${order.totals.coupon ?? ''}`, 200),
       isDiscount: true,
-      numberOfItems: order.lines.length,
+      numberOfItems: bought.length,
       measuringUnitName: 'buc',
       currency,
       isTaxIncluded: true,
@@ -90,6 +95,7 @@ export function invoiceOf(order: Order, s: Settings): Record<string, unknown> {
       discountType: 1,
       discountValue: -lei(discount),
     });
+  products.push(...deducted.map(productOf));
   if (order.totals.shipping > 0)
     products.push({ name: text(order.shipping.name, 200) || 'Livrare', isDiscount: false, measuringUnitName: 'buc', currency, quantity: 1, price: lei(order.totals.shipping), isTaxIncluded: true, ...vat(firstRate), isService: true, saveToDb: false });
   const payment = s.collect === false ? null : paymentOf(order);

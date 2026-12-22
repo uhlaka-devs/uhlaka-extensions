@@ -60,6 +60,15 @@
  *   read with the SDK's `parsePriceRules`, the same reader the program counts
  *   the order with (`on`, the days a line is for), so the price shown before
  *   booking is the price paid. A stay adds each night's price.
+ *
+ * Since 1.4.0 (ADR 0154):
+ *
+ * - Each person or room has a **feed of their own** (d9), with its own secret.
+ * - A service may ask for a **deposit** (d10): the order of one date (or a
+ *   stay) holds that percent (`host.orders.make({ deposit })`). The clock
+ *   asks the program for the rest (`host.orders.rest`) the service's days
+ *   before: online, the visitor is sent the booking's page, which offers to
+ *   pay it; at the place, nobody is told and the owner marks it paid.
  */
 import { parsePriceRules, priceOn, type OrderLineAsked, type PriceRule } from '@uhlaka/sdk';
 
@@ -127,6 +136,10 @@ const WORDS = {
     seriesMore: '{when}, and {count} more {repeat}',
     seriesList: 'The dates:',
     datePaid: '{when}: paid',
+    depositPaid: 'A deposit of {percent}% is paid; the rest is paid later.',
+    restDue: 'Left to pay: {amount}.',
+    restButton: 'Pay the rest',
+    restPaid: 'Paid in full.',
     dateHeld: '{when}: waits for its payment',
     dateConfirmed: '{when}: confirmed',
     dateCancelled: '{when}: cancelled',
@@ -197,6 +210,10 @@ const WORDS = {
     seriesMore: '{when} și încă {count} {repeat}',
     seriesList: 'Datele:',
     datePaid: '{when}: plătită',
+    depositPaid: 'S-a plătit un avans de {percent}%; restul se plătește mai târziu.',
+    restDue: 'Rămas de plată: {amount}.',
+    restButton: 'Plătește restul',
+    restPaid: 'Plătită integral.',
     dateHeld: '{when}: așteaptă plata',
     dateConfirmed: '{when}: confirmată',
     dateCancelled: '{when}: anulată',
@@ -423,6 +440,13 @@ export interface Service {
   extras: string[];
   /** Its prices by day or season (ADR 0153 d1). */
   rules: PriceRule[];
+  /**
+   * A deposit (ADR 0154 d10): the percent paid when booking, 0 for the whole;
+   * the rest asked for `restDays` before, paid online or at the place.
+   */
+  deposit: number;
+  restAt: 'online' | 'place';
+  restDays: number;
 }
 
 /** A field's lines, each once: the service's people or rooms. */
@@ -458,6 +482,9 @@ export function serviceOf(entry: Entry): Service {
     payEach: f.repeat_pay === 'each date',
     extras: linesOf(f.extras),
     rules: parsePriceRules(f.prices).rules,
+    deposit: f.deposit === undefined || f.deposit === null || f.deposit === '' ? 0 : bounded(f.deposit, 0, 0, 99),
+    restAt: f.rest_at === 'at the place' ? 'place' : 'online',
+    restDays: bounded(f.rest_days, 3, 0, 60),
   };
 }
 
@@ -757,8 +784,12 @@ const pageOf = (row: Row, language?: string): string => `/_/x/bookings/cancel?b=
  * owner turned that one on and the visitor ticked the box for it; and to the
  * owner's own number when a booking is made, if they asked for that.
  */
-async function tell(host: Host, row: Row, message: 'booked' | 'cancelled' | 'reminder', link: string): Promise<void> {
+async function tell(host: Host, row: Row, message: 'booked' | 'cancelled' | 'reminder' | 'rest', link: string): Promise<void> {
   const settings = await settingsOf(host);
+  if (message === 'rest') {
+    await host.mail.send(String(row.email), message, { link, name: String(row.name ?? '') }).catch(() => {});
+    return;
+  }
   if (message !== 'reminder' || settings.remind) {
     try {
       await host.mail.send(String(row.email), message, { link, name: String(row.name ?? '') });
@@ -806,6 +837,8 @@ interface Buyer {
   phone: string;
   visitor?: string;
   language?: string;
+  /** A deposit (ADR 0154 d10): the percent paid now; the rest later. */
+  deposit?: number;
 }
 
 /** The order's lines of some bookings, one for each service and price (ADR 0153 d1), each naming its days; and the line of each row. */
@@ -856,6 +889,7 @@ async function toOrder(host: Host, back: Entry, rows: Row[], made: { lines: Orde
       ...(o.coupon ? { coupon: o.coupon } : {}),
       ...(o.visitor ? { visitor: o.visitor } : {}),
       ...(o.language ? { language: o.language } : {}),
+      ...(o.deposit ? { deposit: o.deposit } : {}),
     });
   } catch (error) {
     const said = error instanceof Error ? error.message : String(error);
@@ -863,7 +897,7 @@ async function toOrder(host: Host, back: Entry, rows: Row[], made: { lines: Orde
     for (const row of gone) await release(host, row);
     return { page: { title: back.title, blocks: [text(say(words.couponBad, { why: said.slice(7).trim() })), button(words.backButton, back.address)] } };
   }
-  for (let i = 0; i < rows.length; i++) await host.collections.update('bookings', String(rows[i]!.id), { order: String(order.id), line: made.line[i] ?? 0, pay: pathOf(order.link) });
+  for (let i = 0; i < rows.length; i++) await host.collections.update('bookings', String(rows[i]!.id), { order: String(order.id), line: made.line[i] ?? 0, pay: pathOf(order.link), ...(o.deposit ? { deposit: o.deposit, rest: '', rest_paid: false } : {}) });
   return { link: pathOf(order.link) };
 }
 
@@ -979,8 +1013,42 @@ async function stay(input: Posted & { now?: number }, host: Host, service: Servi
   for (const night of nights) byPrice.set(priceOfDay(service, night), [...(byPrice.get(priceOfDay(service, night)) ?? []), night]);
   const groups = [...byPrice.values()];
   const lines = groups.map((days) => ({ product: `${entry.type}/${entry.slug}`, detail: (groups.length === 1 ? when : say(words.nightsOn, { days: days.map((d) => shortDay(d, language)).join(', ') })).slice(0, 120), on: days }));
-  const paid = await toOrder(host, entry, [taken], { lines, line: [0] }, { coupon, name, email, phone, visitor: input.visitor?.id, language });
+  const paid = await toOrder(host, entry, [taken], { lines, line: [0] }, { coupon, name, email, phone, visitor: input.visitor?.id, language, ...(service.deposit ? { deposit: service.deposit } : {}) });
   return 'link' in paid ? goTo(paid.link) : paid;
+}
+
+/**
+ * The rest of each deposit paid (ADR 0154 d10), asked for its service's days
+ * before the booking: an order of the whole less the deposit, made once by
+ * the program. Online, the visitor is sent their booking's page, which offers
+ * to pay it; at the place, nobody is told, and the owner marks it paid in
+ * Orders when the money is taken, so the final invoice deducts the deposit.
+ */
+async function rests(host: Host, now: number): Promise<void> {
+  const { rows } = await host.collections.find('bookings', { where: { state: 'confirmed', deposit: { gt: 0 }, rest: '', at: { gt: now - DAY } }, order: 'at', limit: AT_ONCE });
+  if (!rows.length) return;
+  const services = await host.entries('service').catch(() => [] as Entry[]);
+  const done = new Set<string>();
+  for (const row of rows) {
+    const order = String(row.order ?? '');
+    if (!order || done.has(order)) continue;
+    const entry = services.find((e) => e.slug === row.service);
+    const service = entry ? serviceOf(entry) : null;
+    const days = service?.restDays ?? 3;
+    const at: 'online' | 'place' = service?.restAt ?? 'online';
+    if (Number(row.at) - days * DAY > now) continue;
+    done.add(order);
+    let made: Awaited<ReturnType<Host['orders']['rest']>>;
+    try {
+      made = await host.orders.rest(order, false);
+    } catch {
+      // Not paid, or given back: nothing to ask for; tried again on the next tick only if it still stands.
+      continue;
+    }
+    const all = (await host.collections.find('bookings', { where: { order }, limit: 500 })).rows;
+    for (const r of all) await host.collections.update('bookings', String(r.id), { rest: String(made.id), rest_pay: at === 'online' ? pathOf(String(made.link)) : '' });
+    if (at === 'online') await tell(host, row, 'rest', pageOf(row, typeof row.language === 'string' && row.language ? row.language : undefined));
+  }
 }
 
 /**
@@ -1236,7 +1304,8 @@ export const actions = {
       await tell(host, head, 'booked', pageOf(head, language));
       return { page: { title: words.bookedTitle, blocks: [text(say(words.bookedText, { service: serviceText, when, email })), button(words.backButton, entry.address)] } };
     }
-    const buyer: Buyer = { coupon, name, email, phone, visitor: input.visitor?.id, language };
+    // A deposit (ADR 0154 d10): for one date, its services in one order; a series is paid whole.
+    const buyer: Buyer = { coupon, name, email, phone, visitor: input.visitor?.id, language, ...(service.deposit && units.length === 1 ? { deposit: service.deposit } : {}) };
     // At once: one order for every date. Each date on its own: an order each, the coupon on the first.
     const batches = service.payEach && units.length > 1 ? units : [units.flat()];
     let link = '';
@@ -1315,6 +1384,9 @@ export const actions = {
           if (standing.every((r) => going.some((g) => g.id === r.id))) {
             try {
               await host.orders.refund(order, 'Cancelled by the visitor on the booking’s page');
+              // The rest of a deposit, paid too (ADR 0154 d10): given back the same way, when it can be.
+              const rest = going.find((r) => r.rest_paid === true && r.rest);
+              if (rest) await host.orders.refund(String(rest.rest), 'Cancelled by the visitor on the booking’s page').catch(() => {});
             } catch {
               for (const r of going) await retake(host, r, entries.find((e) => e.slug === r.service));
               failed = true;
@@ -1342,6 +1414,14 @@ export const actions = {
       const head = units[0]![0]!;
       const state = head.state === 'held' ? words.stateHeld : head.state === 'cancelled' ? words.stateCancelled : words.stateConfirmed;
       const blocks: Row[] = [text(say(words.pageText, { service: titleOf(units[0]!), when: whenOf(units[0]!), name: String(row.name) })), text(state)];
+      // A deposit (ADR 0154 d10): what is left, and where it is paid.
+      if (head.state === 'confirmed' && Number(head.deposit) > 0) {
+        const rest = head.rest ? await host.orders.get(String(head.rest)).catch(() => null) : null;
+        const total = (rest?.totals as { total?: number } | undefined)?.total;
+        if (head.rest_paid === true) blocks.push(text(words.restPaid));
+        else if (rest && typeof total === 'number' && head.rest_pay) blocks.push(text(say(words.restDue, { amount: money(total, rest.currency, language) })), button(words.restButton, String(head.rest_pay)));
+        else blocks.push(text(say(words.depositPaid, { percent: Number(head.deposit) })));
+      }
       if (head.state === 'confirmed' && !may) blocks.push(text(words.cancelLate));
       blocks.push(button(words.backButton, back));
       return { page: { title: words.pageTitle, blocks, ...(may ? { posts: [{ label: may === 'paid' ? words.cancelPaidButton : words.cancelButton, values: { b: String(row.id), s: secret } }] } : {}) } };
@@ -1373,6 +1453,10 @@ export const actions = {
   async paid(input: { id?: unknown }, host: Host) {
     const id = String(input.id ?? '');
     if (!id) return;
+    // The rest of a deposit (ADR 0154 d10): paid whole now.
+    const rested = (await host.collections.find('bookings', { where: { rest: id }, limit: 500 })).rows;
+    for (const row of rested) await host.collections.update('bookings', String(row.id), { rest_paid: true });
+    if (rested.length) return;
     const { rows } = await host.collections.find('bookings', { where: { order: id }, order: 'at', limit: 500 });
     let told = false;
     const once = async (row: Row) => {
@@ -1423,6 +1507,7 @@ export const actions = {
     await feedAddress(host, settings).catch(() => {});
     const late = await host.collections.find('bookings', { where: { state: 'held', held: { lte: now } }, order: 'held', limit: AT_ONCE });
     for (const row of late.rows) await release(host, row);
+    await rests(host, now).catch(() => {});
     if (!settings.remind && !settings.textReminder) return;
     const soon = await host.collections.find('bookings', { where: { state: 'confirmed', reminded: false, at: { gt: now, lte: now + settings.remindHours * HOUR } }, order: 'at', limit: AT_ONCE });
     for (const row of soon.rows) {

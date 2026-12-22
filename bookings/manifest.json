@@ -38,7 +38,11 @@
         { "key": "line", "label": "Line of the order", "kind": "number" },
         { "key": "pay", "label": "Where it is paid", "kind": "text" },
         { "key": "note", "label": "Note", "kind": "longtext" },
-        { "key": "made", "label": "Made", "kind": "datetime" }
+        { "key": "made", "label": "Made", "kind": "datetime" },
+        { "key": "deposit", "label": "Deposit (percent)", "kind": "number" },
+        { "key": "rest", "label": "Order of the rest", "kind": "text" },
+        { "key": "rest_pay", "label": "Where the rest is paid", "kind": "text" },
+        { "key": "rest_paid", "label": "Rest paid", "kind": "boolean" }
       ]
     },
     {
@@ -111,7 +115,10 @@
         { "key": "repeats", "label": "Visitors may book it to repeat", "kind": "yesno" },
         { "key": "repeat_most", "label": "Times it may repeat, at most (12)", "kind": "number" },
         { "key": "repeat_pay", "label": "A booking that repeats is paid", "kind": "choice", "options": ["at once", "each date"] },
-        { "key": "extras", "label": "Services a visitor may add after it, one name a line", "kind": "longtext" }
+        { "key": "extras", "label": "Services a visitor may add after it, one name a line", "kind": "longtext" },
+        { "key": "deposit", "label": "Deposit paid when booking, in percent (empty: the whole price)", "kind": "number" },
+        { "key": "rest_at", "label": "The rest is paid", "kind": "choice", "options": ["online, before the date", "at the place"] },
+        { "key": "rest_days", "label": "Days before the date the rest is asked for (3)", "kind": "number" }
       ],
       "columns": [
         { "id": "booked", "label": "Booked", "action": "booked" }
@@ -161,7 +168,8 @@
   "mails": [
     { "name": "booked", "subject": "Booked on {site}", "text": "Hello {name},\n\nYour booking on {site} is confirmed. Its day, time and place are on its page:\n\n{link}\n\nSee you then." },
     { "name": "cancelled", "subject": "Your booking on {site} is cancelled", "text": "Hello {name},\n\nYour booking on {site} is cancelled. You can book another time at any moment:\n\n{link}" },
-    { "name": "reminder", "subject": "Your booking on {site} is soon", "text": "Hello {name},\n\nThis is a reminder of your booking on {site}. Its day and time are on its page:\n\n{link}\n\nSee you then." }
+    { "name": "reminder", "subject": "Your booking on {site} is soon", "text": "Hello {name},\n\nThis is a reminder of your booking on {site}. Its day and time are on its page:\n\n{link}\n\nSee you then." },
+    { "name": "rest", "subject": "The rest of your booking on {site}", "text": "Hello {name},\n\nYour booking on {site} is coming up. The deposit is paid; the rest can be paid now, on its page:\n\n{link}\n\nSee you then." }
   ],
   "views": [
     { "spec": "uhlaka.view/1", "id": "bookings.calendar", "title": "Bookings", "place": "shop", "type": "calendar", "collection": "bookings", "date": "start", "name": "label", "create": false, "until": "end", "by": "who" },
@@ -242,6 +250,17 @@
       "Day": "Ziua",
       "Time (leave it empty to see the free times)": "Ora (las-o goală ca să vezi orele libere)",
       "Bookings of this visitor": "Programările vizitatorului",
+      "Deposit (percent)": "Avans (procent)",
+      "Order of the rest": "Comanda restului",
+      "Where the rest is paid": "Unde se plătește restul",
+      "Rest paid": "Rest plătit",
+      "Deposit paid when booking, in percent (empty: the whole price)": "Avans plătit la rezervare, în procente (gol: tot prețul)",
+      "The rest is paid": "Restul se plătește",
+      "online, before the date": "online, înainte de dată",
+      "at the place": "la fața locului",
+      "Days before the date the rest is asked for (3)": "Cu câte zile înainte de dată se cere restul (3)",
+      "The rest of your booking on {site}": "Restul pentru programarea ta pe {site}",
+      "Hello {name},\n\nYour booking on {site} is coming up. The deposit is paid; the rest can be paid now, on its page:\n\n{link}\n\nSee you then.": "Bună, {name},\n\nProgramarea ta pe {site} se apropie. Avansul e plătit; restul se poate plăti acum, pe pagina ei:\n\n{link}\n\nNe vedem atunci.",
       "Booked on {site}": "Programare confirmată pe {site}",
       "Hello {name},\n\nYour booking on {site} is confirmed. Its day, time and place are on its page:\n\n{link}\n\nSee you then.": "Bună, {name},\n\nProgramarea ta pe {site} este confirmată. Ziua, ora și locul sunt pe pagina ei:\n\n{link}\n\nNe vedem atunci.",
       "Your booking on {site} is cancelled": "Programarea ta pe {site} a fost anulată",
