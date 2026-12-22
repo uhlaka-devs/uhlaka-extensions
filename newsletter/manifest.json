@@ -2,7 +2,7 @@
   "name": "newsletter",
   "displayName": "Newsletter",
   "description": "A newsletter kept by the site (ADR 0115, ADR 0148). Visitors sign up with the block Sign up and confirm by e-mail, choosing the lists they want; each issue is an entry, a page of the site, sent in HTML with the site's look to the subscribers when it is published or at the time chosen for it. Every message says how to leave, and mail programs offer it with one click.",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",
@@ -55,7 +55,7 @@
     }
   ],
   "actions": [
-    { "name": "join", "label": "Sign up", "uses": ["mail"], "reads": ["subscribers"], "writes": ["subscribers"] },
+    { "name": "join", "label": "Sign up", "uses": ["mail", "members"], "reads": ["subscribers"], "writes": ["subscribers"] },
     { "name": "confirm", "label": "Confirm a sign-up", "reads": ["subscribers", "settings"], "writes": ["subscribers"] },
     { "name": "leave", "label": "Leave the newsletter", "uses": ["mail"], "reads": ["subscribers", "settings"], "writes": ["subscribers"] },
     { "name": "published", "label": "Send an issue published", "uses": ["published"], "reads": ["issues", "settings"], "writes": ["issues"] },
