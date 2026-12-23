@@ -2,7 +2,7 @@
 
 The extensions Uhlaka publishes: payments (Stripe, NETOPIA), couriers (Fan
 Courier, Sameday, Cargus), invoices by Romanian accounting software (Oblio), Romania's e-Factura for the invoices Uhlaka makes,
-courses, subscriptions, bookings, text messages (Twilio, SendSMS.ro), a newsletter, Google Search Console, AI writing help, and fourteen more ready-made sites (three packs, data only). Each is released on its own, signed with
+courses, subscriptions, bookings, text messages (Twilio, SendSMS.ro), a newsletter, Google Search Console, AI writing help, the pages on which volunteers translate Uhlaka, and fourteen more ready-made sites (three packs, data only). Each is released on its own, signed with
 Uhlaka's key, and listed for every site
 ([ADR 0096](https://github.com/uhlaka-devs/uhlaka/blob/main/docs/adr/0096-extensions-signed-listed-and-in-their-own-repository.md)).
 
