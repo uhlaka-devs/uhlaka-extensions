@@ -1,5 +1,14 @@
 # Changes
 
+## 1.2.0
+
+Bring a list from another service (ADR 0159): Subscribers has a tab for the
+CSV of Mailchimp, Ghost, Kit and others. Each person is sent one message,
+"Keep receiving", and becomes a subscriber only by its button; one who does
+not press it in 30 days is forgotten and never asked again. Those the file
+says left or bounced are not brought, nor anyone who left here. Needs Uhlaka
+0.1.0-alpha.18 with ADR 0159.
+
 ## 1.1.2
 
 An address is kept for a member signed in only when it is their account's

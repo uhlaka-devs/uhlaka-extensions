@@ -263,4 +263,40 @@ describe('lists and a time to send (ADR 0148)', () => {
     expect(mail).toHaveLength(1);
     expect(rows.issues![0]).toMatchObject({ state: 'sent', sent: 1 });
   });
+
+  test('people brought from another service are asked once, and only those who agree are written to (ADR 0159)', async () => {
+    const { host, rows, mail } = fresh({ rows: { subscribers: [
+      { id: 'a', email: 'in@example.com', state: 'confirmed', consent: 'old words', secret: 'k1' },
+      { id: 'b', email: 'gone@example.com', state: 'left', secret: 'k2' },
+    ] } });
+    const people = [
+      { email: 'Ana@Example.com', name: 'Ana', since: '2024-03-01', language: 'xx' },
+      { email: 'in@example.com', name: 'In' },
+      { email: 'gone@example.com', name: 'Gone' },
+      { email: 'not an address' },
+      { email: 'dan@example.com' },
+    ];
+    expect(await actions.bring({ people, file: 'mailchimp.csv', now: NOW }, host)).toEqual({ added: 2 });
+    const of = (email: string) => rows.subscribers!.find((r) => r.email === email)!;
+    expect(of('ana@example.com')).toMatchObject({ state: 'brought', name: 'Ana', consent: '', language: 'en' });
+    expect(of('ana@example.com').source).toContain('mailchimp.csv');
+    expect(of('in@example.com')).toMatchObject({ state: 'confirmed', consent: 'old words' });
+    expect(of('gone@example.com').state).toBe('left');
+
+    await actions.ask({ now: NOW }, host);
+    expect(mail.map((m) => m.id)).toEqual(['ana@example.com', 'dan@example.com']);
+    await actions.ask({ now: NOW }, host);
+    expect(mail).toHaveLength(2);
+    expect(of('dan@example.com').state).toBe('asked');
+
+    await actions.confirm({ method: 'POST', query: { s: String(of('ana@example.com').id), k: String(of('ana@example.com').secret) }, now: NOW }, host);
+    expect(of('ana@example.com')).toMatchObject({ state: 'confirmed' });
+    expect(of('ana@example.com').consent).toContain('Keep receiving');
+
+    await actions.tick({ now: NOW + 29 * 86_400_000 }, host);
+    expect(of('dan@example.com')).toBeDefined();
+    await actions.tick({ now: NOW + 31 * 86_400_000 }, host);
+    expect(of('dan@example.com')).toBeUndefined();
+    expect(of('ana@example.com').state).toBe('confirmed');
+  });
 });

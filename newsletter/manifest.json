@@ -1,8 +1,8 @@
 {
   "name": "newsletter",
   "displayName": "Newsletter",
-  "description": "A newsletter kept by the site (ADR 0115, ADR 0148). Visitors sign up with the block Sign up and confirm by e-mail, choosing the lists they want; each issue is an entry, a page of the site, sent in HTML with the site's look to the subscribers when it is published or at the time chosen for it. Every message says how to leave, and mail programs offer it with one click.",
-  "version": "1.1.2",
+  "description": "A newsletter kept by the site (ADR 0115, ADR 0148). Visitors sign up with the block Sign up and confirm by e-mail, choosing the lists they want; each issue is an entry, a page of the site, sent in HTML with the site's look to the subscribers when it is published or at the time chosen for it. People may be brought from another service: each is asked once whether they still want it. Every message says how to leave, and mail programs offer it with one click.",
+  "version": "1.2.0",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",
@@ -14,11 +14,12 @@
       "fields": [
         { "key": "email", "label": "E-mail", "kind": "text", "unique": true },
         { "key": "name", "label": "Name", "kind": "text" },
-        { "key": "state", "label": "State", "kind": "choice", "options": ["waiting", "confirmed", "left"] },
+        { "key": "state", "label": "State", "kind": "choice", "options": ["waiting", "confirmed", "left", "brought", "asked"] },
         { "key": "language", "label": "Language", "kind": "text" },
         { "key": "visitor", "label": "Visitor", "kind": "text" },
         { "key": "lists", "label": "Lists (none: every one)", "kind": "longtext" },
         { "key": "consent", "label": "Consent", "kind": "longtext" },
+        { "key": "source", "label": "Brought from", "kind": "text" },
         { "key": "joined", "label": "Signed up", "kind": "datetime" },
         { "key": "confirmed", "label": "Confirmed", "kind": "datetime" },
         { "key": "left", "label": "Left", "kind": "datetime" },
@@ -60,6 +61,8 @@
     { "name": "leave", "label": "Leave the newsletter", "uses": ["mail"], "reads": ["subscribers", "settings"], "writes": ["subscribers"] },
     { "name": "published", "label": "Send an issue published", "uses": ["published"], "reads": ["issues", "settings"], "writes": ["issues"] },
     { "name": "send", "label": "Send the issue to the next subscribers", "uses": ["published", "mail"], "reads": ["issues", "subscribers", "settings"], "writes": ["issues"], "timeoutSeconds": 120 },
+    { "name": "bring", "label": "Bring a list", "uses": ["mail"], "ask": [{ "key": "people", "label": "The list from the other service (CSV)", "kind": "people" }], "reads": ["subscribers"], "writes": ["subscribers"], "timeoutSeconds": 120 },
+    { "name": "ask", "label": "Ask the people brought if they still want it", "uses": ["mail"], "reads": ["subscribers", "issues"], "writes": ["subscribers"], "timeoutSeconds": 120 },
     { "name": "tick", "label": "Forget sign-ups never confirmed", "uses": ["mail"], "reads": ["subscribers", "settings"], "writes": ["subscribers"] },
     { "name": "forget", "label": "Forget a visitor who left", "uses": ["mail"], "reads": ["subscribers"], "writes": ["subscribers"] },
     { "name": "mine", "label": "My newsletter", "uses": ["members"], "reads": ["subscribers", "settings"] },
@@ -69,6 +72,7 @@
   ],
   "jobs": [
     { "action": "send", "everyMinutes": 1 },
+    { "action": "ask", "everyMinutes": 1 },
     { "action": "tick", "everyMinutes": 60 }
   ],
   "types": [
@@ -117,10 +121,14 @@
   ],
   "mails": [
     { "name": "confirm", "subject": "Confirm your subscription to {site}", "text": "Hello {name},\n\nSomeone, we hope you, asked to receive the newsletter of {site} at this address. To confirm, open this page and press its button:\n\n{link}\n\nIf it was not you, do nothing: you will not hear from us again." },
+    { "name": "keep", "subject": "Do you still want the newsletter of {site}?", "text": "Hello {name},\n\nYou were on the list of {site}, which now sends its newsletter from its own site. To keep receiving it, open this page and press its button:\n\n{link}\n\nIf you do nothing, you will not hear from us again. To say no now: {unsubscribe}" },
     { "name": "issue", "subject": "{title}", "text": "{text}\n\n—\nRead it on {site}: {link}\n\nYou receive this because you signed up for the newsletter of {site}. To stop receiving it: {unsubscribe}" }
   ],
   "views": [
-    { "spec": "uhlaka.view/1", "id": "newsletter.subscribers", "title": "Subscribers", "place": "people", "type": "list", "collection": "subscribers", "fields": ["email", "name", "state", "language", "confirmed", "left"], "create": false, "edit": false },
+    { "spec": "uhlaka.view/1", "id": "newsletter.subscribers", "title": "Subscribers", "place": "people", "type": "tabs", "views": [
+      { "title": "Subscribers", "type": "list", "collection": "subscribers", "fields": ["email", "name", "state", "language", "source", "confirmed", "left"], "create": false, "edit": false },
+      { "title": "Bring a list", "type": "form", "action": "bring", "submit": "Bring them, and ask each once" }
+    ] },
     { "spec": "uhlaka.view/1", "id": "newsletter.settings", "title": "Newsletter", "place": "settings", "type": "form", "collection": "settings", "singleton": true },
     { "spec": "uhlaka.view/1", "id": "newsletter.report", "title": "Newsletter", "place": "stats", "type": "report", "action": "report" }
   ],
@@ -186,7 +194,17 @@
       "Time zone of the times issues are sent at": "Fusul orar al orelor la care se trimit numerele",
       "Send it only to the list (empty: to everyone)": "Trimite-l doar listei (gol: tuturor)",
       "Send at (such as 2026-12-24 09:00; empty: when it is published)": "Trimite-l la (de exemplu 2026-12-24 09:00; gol: când e publicat)",
-      "Subscribed, by list": "Abonați, pe liste"
+      "Subscribed, by list": "Abonați, pe liste",
+      "brought": "adus, neîntrebat încă",
+      "asked": "întrebat, nu a confirmat",
+      "Brought from": "Adus din",
+      "Bring a list": "Adu o listă",
+      "The list from the other service (CSV)": "Lista din celălalt serviciu (CSV)",
+      "Ask the people brought if they still want it": "Întreabă oamenii aduși dacă îl mai vor",
+      "Bring them, and ask each once": "Adu-i și întreabă-l pe fiecare o dată",
+      "Brought from a list, not confirmed yet": "Aduși dintr-o listă, neconfirmați încă",
+      "Do you still want the newsletter of {site}?": "Mai vrei newsletterul {site}?",
+      "Hello {name},\n\nYou were on the list of {site}, which now sends its newsletter from its own site. To keep receiving it, open this page and press its button:\n\n{link}\n\nIf you do nothing, you will not hear from us again. To say no now: {unsubscribe}": "Bună, {name},\n\nErai pe lista {site}, care își trimite acum newsletterul de pe propriul site. Ca să-l primești în continuare, deschide pagina de mai jos și apasă butonul ei:\n\n{link}\n\nDacă nu faci nimic, nu mai primești nimic de la noi. Ca să spui nu acum: {unsubscribe}"
     }
   }
 }
