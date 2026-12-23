@@ -1,0 +1,16 @@
+{
+  "name": "sites-services",
+  "displayName": "More sites: trades and services",
+  "description": "Five ready-made sites: a builder or tradesperson, a garage, a vet, an agency or studio and an estate agency. Each brings its style, its pages with real words and pictures, and its forms, in English, French, Spanish, Portuguese, Italian and Romanian. Choose one in Design, Ready-made sites. No code runs.",
+  "version": "1.0.0",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0-alpha.18",
+  "uhlakaMaxVersion": "2.0.0",
+  "sites": [
+    "sites/builder.uhlaka.json",
+    "sites/garage.uhlaka.json",
+    "sites/vet.uhlaka.json",
+    "sites/agency.uhlaka.json",
+    "sites/estate.uhlaka.json"
+  ]
+}
