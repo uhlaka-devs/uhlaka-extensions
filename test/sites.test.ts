@@ -18,7 +18,7 @@ const PACKS = {
   'sites-services': ['builder', 'garage', 'vet', 'agency', 'estate'],
   'sites-leisure': ['hotel', 'gym', 'wedding', 'magazine'],
 };
-const LANGUAGES = ['ro', 'fr', 'es', 'pt', 'it'];
+const LANGUAGES = ['ro', 'fr', 'es', 'pt', 'it', 'de'];
 const root = join(import.meta.dir, '..');
 const dir = await mkdtemp(join(tmpdir(), 'uhlaka-sites-'));
 afterAll(() => rm(dir, { recursive: true, force: true }));
