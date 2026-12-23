@@ -4,7 +4,7 @@
   "description": "Volunteers translate Uhlaka's words on your site, with their visitor account: they correct the drafts, and the reviewers you name approve what they send. The texts are read from a public GitHub repository, whose own workflow takes back what was approved. Made for uhlaka.org.",
   "version": "1.0.0",
   "publisher": "uhlaka",
-  "uhlakaMinVersion": "0.1.0",
+  "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",
   "egress": [
     "raw.githubusercontent.com"
