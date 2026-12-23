@@ -1,5 +1,20 @@
 # Changes
 
+## 1.4.0
+
+A calendar feed for each person or room (ADR 0154 d9): Settings → Bookings
+lists one private address for each, holding only their bookings, its name
+the site's and the person's; the whole feed stays as it was.
+
+A deposit (ADR 0154 d10): a service may ask for a percent when booking (one
+date, with the services added after it, or a stay; a series is paid whole).
+The order holds the deposit; the days the owner sets before the date, the
+program makes the rest, the whole less the deposit, so its invoice deducts
+it. Online, the visitor is sent their booking's page, which says what is left
+and offers to pay it; at the place, nobody is told and the owner marks it paid
+in Orders. Cancelled by the visitor with the money back, a rest already paid
+is given back too. Needs Uhlaka 0.1.0-alpha.18.
+
 ## 1.3.1
 
 Works with Uhlaka 1.0.0-beta.1 and every 1.x (`uhlakaMaxVersion` 2.0.0, ADR 0141 d1). Before, the package said 0.2.0, and the first beta would have turned it off. Nothing else changed.
