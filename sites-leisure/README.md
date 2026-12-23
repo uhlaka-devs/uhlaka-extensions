@@ -15,7 +15,7 @@ take becomes yours: turning the extension off or removing it changes nothing
 on the site.
 
 Every page comes as a draft, in the site's language when it is English,
-French, Spanish, Portuguese, Italian or Romanian, otherwise in English. The
+French, Spanish, Portuguese, Italian, Romanian or German, otherwise in English. The
 names, prices and addresses are examples. The pictures are CC0, from
 Wikimedia Commons.
 
