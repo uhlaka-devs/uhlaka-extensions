@@ -2,7 +2,7 @@
 
 The extensions Uhlaka publishes: payments (Stripe, NETOPIA), couriers (Fan
 Courier, Sameday, Cargus), invoices by Romanian accounting software (Oblio), Romania's e-Factura for the invoices Uhlaka makes,
-courses, subscriptions, bookings, text messages (Twilio, SendSMS.ro), a newsletter, Google Search Console, and AI writing help. Each is released on its own, signed with
+courses, subscriptions, bookings, text messages (Twilio, SendSMS.ro), a newsletter, Google Search Console, AI writing help, the pages on which volunteers translate Uhlaka, and fourteen more ready-made sites (three packs, data only). Each is released on its own, signed with
 Uhlaka's key, and listed for every site
 ([ADR 0096](https://github.com/uhlaka-devs/uhlaka/blob/main/docs/adr/0096-extensions-signed-listed-and-in-their-own-repository.md)).
 
@@ -12,6 +12,7 @@ list of extensions**. Nothing updates by itself.
 | Folder | What it is |
 |---|---|
 | `<name>/` | One extension: `manifest.json`, its code (`index.ts`), `CHANGELOG.md`, its own tests in `test/` |
+| `sites-…/` | Ready-made sites (ADR 0123 p3): a manifest and content files in `sites/`, no code |
 | `courier/` | Code the three couriers share; not an extension |
 | `test/` | The tests that need the program: each extension packed, installed and run by it |
 | `uhlaka/` | The program, as a git submodule: its packing tool, its manifest reader, its runner |

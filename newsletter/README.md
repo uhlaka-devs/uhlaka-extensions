@@ -29,6 +29,12 @@ visitor confirming chooses every list or one, and the link in each message
 opens a page where they join or leave each. An issue whose **List** field
 names one goes only to those who receive it; empty, it goes to everyone.
 
+**Coming from another service** (Mailchimp, Ghost, Kit and others): under
+**People and messages → Subscribers → Bring a list**, choose the CSV it gives
+you. Each person is sent one message that asks if they still want the
+newsletter; only those who press its button are subscribed, and the others
+are forgotten after 30 days and never asked again.
+
 Every issue says how to leave, and mail programs show their own Unsubscribe
 for it. The subscribers are under **People and messages → Subscribers**;
 **Settings → Newsletter** says how many days a sign-up waits for its

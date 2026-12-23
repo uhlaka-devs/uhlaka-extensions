@@ -1,0 +1,475 @@
+{
+  "name": "translate",
+  "displayName": "Translate",
+  "description": "Volunteers translate Uhlaka's words on your site, with their visitor account: they correct the drafts, and the reviewers you name approve what they send. The texts are read from a public GitHub repository, whose own workflow takes back what was approved. Made for uhlaka.org.",
+  "version": "1.0.0",
+  "publisher": "uhlaka",
+  "uhlakaMinVersion": "0.1.0",
+  "uhlakaMaxVersion": "2.0.0",
+  "egress": [
+    "raw.githubusercontent.com"
+  ],
+  "uses": [
+    "members"
+  ],
+  "collections": [
+    {
+      "name": "texts",
+      "label": "Texts",
+      "fields": [
+        {
+          "key": "key",
+          "label": "Key",
+          "kind": "text",
+          "unique": true
+        },
+        {
+          "key": "language",
+          "label": "Language",
+          "kind": "text"
+        },
+        {
+          "key": "file",
+          "label": "File",
+          "kind": "text"
+        },
+        {
+          "key": "section",
+          "label": "Part",
+          "kind": "text"
+        },
+        {
+          "key": "data",
+          "label": "Words",
+          "kind": "longtext"
+        }
+      ]
+    },
+    {
+      "name": "languages",
+      "label": "Languages",
+      "fields": [
+        {
+          "key": "code",
+          "label": "Language",
+          "kind": "text",
+          "unique": true
+        },
+        {
+          "key": "name",
+          "label": "Name",
+          "kind": "text"
+        },
+        {
+          "key": "total",
+          "label": "Texts",
+          "kind": "number"
+        },
+        {
+          "key": "translated",
+          "label": "Translated",
+          "kind": "number"
+        }
+      ]
+    },
+    {
+      "name": "translations",
+      "label": "Reviewed translations",
+      "fields": [
+        {
+          "key": "key",
+          "label": "Key",
+          "kind": "text",
+          "unique": true
+        },
+        {
+          "key": "language",
+          "label": "Language",
+          "kind": "text"
+        },
+        {
+          "key": "file",
+          "label": "File",
+          "kind": "text"
+        },
+        {
+          "key": "section",
+          "label": "Part",
+          "kind": "text"
+        },
+        {
+          "key": "message",
+          "label": "Text",
+          "kind": "longtext"
+        },
+        {
+          "key": "english",
+          "label": "English",
+          "kind": "longtext"
+        },
+        {
+          "key": "values",
+          "label": "Translation",
+          "kind": "longtext"
+        },
+        {
+          "key": "state",
+          "label": "State",
+          "kind": "choice",
+          "options": [
+            "approved",
+            "changed",
+            "gone"
+          ]
+        },
+        {
+          "key": "by",
+          "label": "Translated by",
+          "kind": "text"
+        },
+        {
+          "key": "reviewer",
+          "label": "Approved by",
+          "kind": "text"
+        },
+        {
+          "key": "at",
+          "label": "When",
+          "kind": "datetime"
+        }
+      ]
+    },
+    {
+      "name": "suggestions",
+      "label": "Suggestions",
+      "fields": [
+        {
+          "key": "key",
+          "label": "Key",
+          "kind": "text",
+          "unique": true
+        },
+        {
+          "key": "message",
+          "label": "Of",
+          "kind": "text"
+        },
+        {
+          "key": "language",
+          "label": "Language",
+          "kind": "text"
+        },
+        {
+          "key": "file",
+          "label": "File",
+          "kind": "text"
+        },
+        {
+          "key": "section",
+          "label": "Part",
+          "kind": "text"
+        },
+        {
+          "key": "text",
+          "label": "Text",
+          "kind": "longtext"
+        },
+        {
+          "key": "english",
+          "label": "English",
+          "kind": "longtext"
+        },
+        {
+          "key": "values",
+          "label": "Translation",
+          "kind": "longtext"
+        },
+        {
+          "key": "by",
+          "label": "Visitor",
+          "kind": "text"
+        },
+        {
+          "key": "name",
+          "label": "Name",
+          "kind": "text"
+        },
+        {
+          "key": "at",
+          "label": "When",
+          "kind": "datetime"
+        }
+      ]
+    },
+    {
+      "name": "reviewers",
+      "label": "Reviewers",
+      "fields": [
+        {
+          "key": "email",
+          "label": "E-mail of their account on this site",
+          "kind": "text",
+          "required": true
+        },
+        {
+          "key": "languages",
+          "label": "Languages they review (fr, pt-BR)",
+          "kind": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "settings",
+      "label": "Settings",
+      "fields": [
+        {
+          "key": "repository",
+          "label": "GitHub repository the texts are read from (owner/name)",
+          "kind": "text",
+          "initial": "uhlaka-devs/uhlaka-languages"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "name": "languages",
+      "label": "Languages",
+      "reads": [
+        "languages",
+        "translations",
+        "suggestions"
+      ]
+    },
+    {
+      "name": "work",
+      "label": "Translate",
+      "uses": [
+        "members"
+      ],
+      "reads": [
+        "texts",
+        "languages",
+        "translations",
+        "suggestions",
+        "reviewers"
+      ],
+      "writes": [
+        "translations",
+        "suggestions"
+      ]
+    },
+    {
+      "name": "review",
+      "label": "Review suggestions",
+      "uses": [
+        "members"
+      ],
+      "reads": [
+        "texts",
+        "languages",
+        "translations",
+        "suggestions",
+        "reviewers"
+      ],
+      "writes": [
+        "translations",
+        "suggestions"
+      ]
+    },
+    {
+      "name": "exported",
+      "label": "Give what was approved",
+      "reads": [
+        "languages",
+        "translations"
+      ]
+    },
+    {
+      "name": "bring",
+      "label": "Bring the texts now",
+      "reads": [
+        "settings",
+        "texts",
+        "languages",
+        "translations"
+      ],
+      "writes": [
+        "texts",
+        "languages",
+        "translations"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "mine",
+      "label": "My translations",
+      "uses": [
+        "members"
+      ],
+      "reads": [
+        "languages",
+        "translations",
+        "suggestions"
+      ]
+    },
+    {
+      "name": "data",
+      "label": "What it keeps of a visitor",
+      "uses": [
+        "members"
+      ],
+      "reads": [
+        "translations",
+        "suggestions"
+      ]
+    },
+    {
+      "name": "forget",
+      "label": "Forget a visitor who left",
+      "reads": [
+        "translations",
+        "suggestions"
+      ],
+      "writes": [
+        "translations",
+        "suggestions"
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "path": "languages",
+      "action": "languages",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "work",
+      "action": "work",
+      "methods": [
+        "GET",
+        "POST"
+      ]
+    },
+    {
+      "path": "review",
+      "action": "review",
+      "methods": [
+        "GET",
+        "POST"
+      ]
+    },
+    {
+      "path": "export",
+      "action": "exported",
+      "methods": [
+        "GET"
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "action": "bring",
+      "everyMinutes": 360
+    }
+  ],
+  "events": [
+    {
+      "on": "account.removed",
+      "action": "forget"
+    }
+  ],
+  "answers": [
+    {
+      "question": "account.section",
+      "action": "mine",
+      "title": "My translations"
+    },
+    {
+      "question": "account.data",
+      "action": "data"
+    }
+  ],
+  "views": [
+    {
+      "spec": "uhlaka.view/1",
+      "id": "translate.settings",
+      "title": "Translate",
+      "place": "settings",
+      "type": "tabs",
+      "views": [
+        {
+          "title": "Reviewers",
+          "type": "list",
+          "collection": "reviewers"
+        },
+        {
+          "title": "Languages",
+          "type": "list",
+          "collection": "languages",
+          "fields": [
+            "name",
+            "code",
+            "total",
+            "translated"
+          ],
+          "create": false,
+          "edit": false,
+          "delete": false,
+          "actions": [
+            {
+              "label": "Bring the texts now",
+              "action": "bring"
+            }
+          ]
+        },
+        {
+          "title": "Repository",
+          "type": "form",
+          "collection": "settings",
+          "singleton": true
+        }
+      ]
+    }
+  ],
+  "messages": {
+    "ro": {
+      "Translate": "Traduceri",
+      "Texts": "Texte",
+      "Key": "Cheie",
+      "Language": "Limbă",
+      "File": "Fișier",
+      "Part": "Parte",
+      "Words": "Cuvinte",
+      "Languages": "Limbi",
+      "Name": "Nume",
+      "Translated": "Traduse",
+      "Reviewed translations": "Traduceri verificate",
+      "Text": "Text",
+      "English": "Engleză",
+      "Translation": "Traducere",
+      "State": "Stare",
+      "Translated by": "Tradus de",
+      "Approved by": "Aprobat de",
+      "When": "Când",
+      "Suggestions": "Propuneri",
+      "Of": "Pentru",
+      "Visitor": "Vizitator",
+      "Reviewers": "Verificatori",
+      "E-mail of their account on this site": "E-mailul contului lor de pe acest site",
+      "Languages they review (fr, pt-BR)": "Limbile pe care le verifică (fr, pt-BR)",
+      "Settings": "Setări",
+      "GitHub repository the texts are read from (owner/name)": "Depozitul GitHub din care se citesc textele (owner/name)",
+      "Review suggestions": "Verifică propunerile",
+      "Give what was approved": "Dă ce s-a aprobat",
+      "Bring the texts now": "Adu textele acum",
+      "My translations": "Traducerile mele",
+      "What it keeps of a visitor": "Ce păstrează despre un vizitator",
+      "Forget a visitor who left": "Uită un vizitator care a plecat",
+      "Repository": "Depozit"
+    }
+  }
+}
