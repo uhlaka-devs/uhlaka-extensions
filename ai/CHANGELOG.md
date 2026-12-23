@@ -1,5 +1,16 @@
 # Changes
 
+## 1.8.0
+
+Writes a whole site from the owner's description of the business (ADR 0157),
+when the program asks (`site.draft`): it chooses the pages, their parts, the
+style, the colours and the pictures from the lists the program gives, and
+writes the words in the site's language. Asked for something different, it
+changes what it wrote before. Prices, hours, people, a phone number or an
+address are written only when the description says them, and what clients say
+never is. The program checks the answer and shows it before anything is in the
+site. Needs a program that asks the question.
+
 ## 1.7.1
 
 Works with Uhlaka 1.0.0-beta.1 and every 1.x (`uhlakaMaxVersion` 2.0.0, ADR 0141 d1). Before, the package said 0.2.0, and the first beta would have turned it off. Nothing else changed.

@@ -4,7 +4,8 @@
  * chose for new ones, and gives the block or the page back with them. The
  * editor shows that as a change, to look at, undo or save.
  */
-import { type Ask, chosen, complete } from './providers.ts';
+import { type Ask, chosen, complete, completeAs } from './providers.ts';
+import { type DraftInput, siteAsk, siteShape } from './site.ts';
 import { type Block, blockPictures, blockWords, entryWords, languageName, type Page, pageWords, type Place, withBlockWords, withEntryWords, withPageWords, withPictureWords } from './words.ts';
 
 type Host = import('@uhlaka/sdk').ExtensionHost;
@@ -131,6 +132,19 @@ export const actions = {
       images: images.map(({ image }) => image),
     }, images.length);
     return { pictures: images.map(({ picture }, i) => ({ src: picture.src, alt: (texts[i] ?? '').trim().slice(0, 300) })).filter((p) => p.alt) };
+  },
+
+  /**
+   * `site.draft` (ADR 0157): a whole site proposed from its owner's
+   * description. The model chooses from the lists the program gives and
+   * writes words; the program checks them, builds the pages, and shows them
+   * to the owner before anything is in the site.
+   */
+  async site(input: DraftInput, host: Host) {
+    const provider = chosen(await host.collections.list('providers'));
+    const answer = await completeAs(provider, siteAsk(input), siteShape(input), host);
+    await host.collections.insert('usage', { action: 'site', provider: provider.name, model: answer.model, input_tokens: answer.input, output_tokens: answer.output });
+    return { site: answer.value };
   },
 
   /** The questions the program asks about conversations (ADR 0120 d7): see `talk` below. */

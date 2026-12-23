@@ -139,7 +139,7 @@ describe('a site with a newsletter', () => {
       const bring = (people: unknown[]) => editor.fetch(new Request('http://127.0.0.1:4321/api/extensions/newsletter/run/bring', { method: 'POST', headers: { host: '127.0.0.1:4321', 'x-uhlaka-token': editor.token, 'content-type': 'application/json' }, body: JSON.stringify({ people, file: 'audience.csv', agreed: true }) }));
       const brought = await bring([{ email: 'dan@example.com', name: 'Dan' }, { email: 'eva@example.com' }, { email: 'ana@example.com' }]);
       expect(await brought.json()).toMatchObject({ added: 2 });
-      expect((await subscribers()).map((r) => [r.email, r.state])).toEqual([['ana@example.com', 'left'], ['dan@example.com', 'brought'], ['eva@example.com', 'brought']]);
+      expect((await subscribers()).map((r) => [r.email, r.state]).sort()).toEqual([['ana@example.com', 'left'], ['dan@example.com', 'brought'], ['eva@example.com', 'brought']]);
       expect(await host.jobs(new Date(Date.now() + 240_000))).toContain('newsletter.ask');
       await runtime.chores(new Date(Date.now() + 3000));
       const keep = sent.filter((m) => m.subject === 'Do you still want the newsletter of Pottery?');

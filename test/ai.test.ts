@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { entryTextKeys, parseExtension } from '../uhlaka/src/core/index.ts';
 import { extensionHost } from '../uhlaka/src/site/extensions.ts';
+import { askDraft, keptDraft } from '../uhlaka/src/site/site-draft.ts';
 import { Store } from '../uhlaka/src/site/store.ts';
 import { packExtension } from '../uhlaka/tools/pack-extension.ts';
 import { claude, page, site } from '../ai/test/answers.ts';
@@ -22,9 +23,9 @@ describe('the package', () => {
     const text = await Bun.file(file).text();
     const { pkg, problems } = parseExtension(JSON.parse(text));
     expect(problems).toEqual([]);
-    expect(pkg?.manifest.actions.map((a) => `${a.name}:${a.on}:${a.each}`)).toEqual(['write:block:null', 'translate:page:language', 'describe:page:null', 'title:page:null', 'pictures:block:null', 'library:media:null', 'check:null:null', 'similar:null:null', 'summary:null:null']);
-    // The questions about conversations (ADR 0120 d7).
-    expect(pkg?.manifest.answers.map((a) => `${a.question}:${a.action}`)).toEqual(['comment.check:check', 'conversation.similar:similar', 'conversation.summary:summary']);
+    expect(pkg?.manifest.actions.map((a) => `${a.name}:${a.on}:${a.each}`)).toEqual(['write:block:null', 'translate:page:language', 'describe:page:null', 'title:page:null', 'pictures:block:null', 'library:media:null', 'check:null:null', 'similar:null:null', 'summary:null:null', 'site:null:null']);
+    // The questions about conversations (ADR 0120 d7), and a site from its description (ADR 0157).
+    expect(pkg?.manifest.answers.map((a) => `${a.question}:${a.action}`)).toEqual(['comment.check:check', 'conversation.similar:similar', 'conversation.summary:summary', 'site.draft:site']);
     expect(pkg?.manifest.actions.filter((a) => a.pictures).map((a) => a.name)).toEqual(['pictures', 'library']);
     const store = await Store.open(join(dir, 'site.db'));
     const called: string[] = [];
@@ -67,6 +68,24 @@ describe('the package', () => {
         expect(await talking.ask('comment.check', { name: 'Bob', words: 'You idiot.', language: 'en', entry: '/blog/oak/', title: 'On oak' })).toEqual([{ answer: 'hold', by: 'AI writing', reason: 'It insults another visitor.' }]);
       } finally {
         talking.close();
+      }
+      // A site is written from its description, and is a draft until its owner takes it (ADR 0157).
+      let asked = '';
+      const site2 = { style: 'Studio', palette: 'honey', footer: 'Oak & Co', button: 'Ask', to: 'contact', phone: '0722 000 111', email: '', street: '', city: '', pages: [{ slug: '', title: 'Home', description: 'Oak tables made to measure.', menu: true, sections: [{ part: 'hero', title: 'Tables made to measure', text: 'From one oak.', button: 'Ask', to: 'contact', picture: '', items: [] }] }, { slug: 'contact', title: 'Contact', description: '', menu: true, sections: [{ part: 'contact', title: 'Write to us', text: '', button: '', to: '', picture: '', items: [] }] }] };
+      const writing = extensionHost(store, { fetch: async (_url, init) => ((asked = String(init.body)), Response.json(claude(JSON.stringify(site2)))) });
+      try {
+        expect(await writing.drafter.who()).toBe('AI writing');
+        const { written } = await askDraft(store, writing.drafter, [], { description: 'We make oak tables to measure, for homes in Cluj.', change: '' });
+        await written;
+        const kept = await keptDraft(store);
+        expect(kept?.error).toBe('');
+        expect(kept?.draft?.pages.map((p) => p.title)).toEqual(['Home', 'Contact']);
+        // The phone number is the model's own: the description says none.
+        expect(kept?.draft?.phone).toBe('');
+        expect(asked).toContain('We make oak tables');
+        expect((await store.pages()).map((p) => p.slug)).not.toContain('contact');
+      } finally {
+        writing.close();
       }
     } finally {
       host.close();
