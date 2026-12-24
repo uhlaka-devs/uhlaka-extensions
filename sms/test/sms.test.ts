@@ -13,6 +13,9 @@ const sendsms = { id: 's', provider: 'sendsms', sendsms_username: 'salon', sends
 const fresh = (settings: Record<string, unknown>, reply: Reply) => testHost({ rows: { settings: [settings] }, reply });
 const ask = { to: '+40722123456', text: 'Booked for Saturday at 10:00.', what: 'booking.made', from: 'bookings' };
 
+/** What the queue hands the action: what was queued, under `input`. */
+const queued = (job: { input: unknown }) => ({ input: job.input as Record<string, unknown>, tries: 0, at: '2026-12-24T10:00:00.000Z' });
+
 describe('the SMS extension', () => {
   test('a number of the owner’s in international form; a number in the list by its last digits', () => {
     expect(ownerNumber('0722 999 888')).toBe('+40722999888');
@@ -68,11 +71,11 @@ describe('the SMS extension', () => {
     expect(await actions.send(ask, host)).toEqual({ sent: false, error: 'Twilio: Service unavailable (20503); tried again in 5 minutes' });
     expect(rows.messages?.[0]).toMatchObject({ state: 'waiting', tries: 1 });
     expect(later).toMatchObject([{ action: 'again', minutes: 5, input: { to: '+40722123456', text: ask.text, tries: 1 } }]);
-    await actions.again(later[0]!.input as Record<string, unknown>, host);
-    await actions.again(later[1]!.input as Record<string, unknown>, host);
+    await actions.again(queued(later[0]!), host);
+    await actions.again(queued(later[1]!), host);
     expect(later.map((l) => l.minutes)).toEqual([5, 30, 120]);
     const log = spyOn(console, 'error').mockImplementation(() => {});
-    await actions.again(later[2]!.input as Record<string, unknown>, host);
+    await actions.again(queued(later[2]!), host);
     expect(later.length).toBe(3);
     expect(rows.messages?.[0]).toMatchObject({ state: 'failed', tries: 4 });
     expect(log.mock.calls[0]?.[0]).toBe('SMS: a text message (booking.made) was not sent after 4 tries: Twilio: Service unavailable (20503)');
@@ -82,7 +85,7 @@ describe('the SMS extension', () => {
     const second = fresh(twilio, () => (up ? { status: 201, body: { sid: 'SM9' } } : { status: 500, body: 'down' }));
     await actions.send(ask, second.host);
     up = true;
-    await actions.again(second.later[0]!.input as Record<string, unknown>, second.host);
+    await actions.again(queued(second.later[0]!), second.host);
     expect(second.rows.messages?.[0]).toMatchObject({ state: 'sent', tries: 2, reference: 'SM9' });
   });
 

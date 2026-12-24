@@ -161,8 +161,13 @@ export const actions = {
     return { sent: false, error: result.again ? `${result.error}; tried again in ${AGAIN_MINUTES[0]} minutes` : result.error };
   },
 
-  /** A message tried again (at most three times), queued by `send`. Never throws: the queue would try it more. */
-  async again(input: { id?: unknown; to?: unknown; text?: unknown; tries?: unknown }, host: Host) {
+  /**
+   * A message tried again (at most three times), queued by `send`: what was
+   * queued comes under `input`, beside the queue's own `tries`. Never throws:
+   * the queue would try it more.
+   */
+  async again(job: { input?: { id?: unknown; to?: unknown; text?: unknown; tries?: unknown } | null }, host: Host) {
+    const input = job.input ?? {};
     const id = str(input.id);
     const row = id ? await host.collections.read('messages', id) : null;
     if (!row || row.state !== 'waiting') return null;
