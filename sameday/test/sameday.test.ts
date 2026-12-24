@@ -59,7 +59,7 @@ describe('the Sameday extension', () => {
     expect(made.get('cashOnDelivery')).toBe('120');
     expect(made.get('awbRecipient[name]')).toBe('Ana Pop');
     expect(made.get('awbRecipient[phoneNumber]')).toBe('0722000000');
-    expect(made.get('clientInternalReference')).toBe('order-7');
+    expect(made.get('clientInternalReference')).toBe('order-7-o1');
     expect(made.get('lockerLastMile')).toBeNull();
     expect(files[0]).toMatchObject({ name: 'awb-1SDY24000123.pdf', data: PDF });
     expect(calls.some((c) => c.url.pathname === '/api/awb/download/1SDY24000123')).toBe(true);
@@ -72,6 +72,24 @@ describe('the Sameday extension', () => {
     expect(toBox.get('service')).toBe('15');
     expect(toBox.get('lockerLastMile')).toBe('501');
     expect(toBox.get('cashOnDelivery')).toBe('0');
+  });
+
+  test('an AWB whose answer was lost is taken over; a cancelled one is not; when Sameday cannot say, none is made', async () => {
+    const order = ours();
+    const found = '/api/client/awb/order-7-o1';
+    const had = { [found]: { body: { awbNumber: '1SDY9' } } };
+    const lost = courierHost(account, sameday(had), [order]);
+    expect(await actions.awb({ order }, lost.host)).toBe('This order has AWB 1SDY9. Its label is on the order.');
+    expect(lost.calls.some((c) => c.url.pathname === '/api/awb')).toBe(false);
+    expect(lost.rows.shipments).toMatchObject([{ order: 'o1', awb: '1SDY9', state: 'made' }]);
+    expect(lost.moved).toEqual(['tracking o1 1SDY9']);
+    const cancelled = courierHost(account, sameday({ ...had, [`/api/client/awb/1SDY9/status`]: { body: { expeditionSummary: { canceled: true } } } }), [order]);
+    expect(await actions.awb({ order }, cancelled.host)).toBe('AWB 1SDY24000123 made. Its label is on the order.');
+    for (const answer of [{ status: 500, body: { message: 'down' } }, { body: {} }]) {
+      const down = courierHost(account, sameday({ [found]: answer }), [order]);
+      await expect(actions.awb({ order }, down.host)).rejects.toThrow('No AWB was made: Sameday could not say whether order 7 has one already.');
+      expect(down.calls.some((c) => c.url.pathname === '/api/awb')).toBe(false);
+    }
   });
 
   test('what Sameday refuses is said', async () => {

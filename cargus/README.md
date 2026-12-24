@@ -22,7 +22,13 @@ settings, works as with Fan Courier: the label (PDF) on the order, the cash to
 collect when it is paid on delivery, then Sent and Completed as Cargus reports
 the parcel. The order's page shows its shipment, under "Cargus shipments".
 
+Before it makes an AWB, the extension asks Cargus whether it has one with the
+order's reference (`order-1042-9f3c2a7b1d5e`: its number and the end of its id).
+So when Cargus made the AWB and the answer was lost on the way, the next try takes
+that one over. When Cargus cannot say, no AWB is made and the button says to try
+again later.
+
 Cargus's API is called as its documentation describes: `/LoginUser`,
 `/PickupLocations`, `/PudoPoints`, `/ShippingCalculation`, `/Awbs`,
-`/AwbDocuments` and `/AwbTrace`. The tests answer it in their place; try the
+`/Awbs/GetByDate`, `/AwbDocuments` and `/AwbTrace`. The tests answer it in their place; try the
 first orders with a test account.

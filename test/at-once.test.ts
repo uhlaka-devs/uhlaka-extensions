@@ -1,6 +1,7 @@
 /**
  * Asked for twice at the same moment, done once (ADR 0110 d6): two visitors
- * who want times that overlap, a courier's AWB. Each extension runs in the
+ * who want times that overlap, a courier's AWB. And made once by a courier whose
+ * answer was lost: found at the next try. Each extension runs in the
  * program, whose claims make one wait for the other. An invoice queued twice
  * for ANAF is in `efactura-ro.test.ts`.
  */
@@ -31,9 +32,10 @@ function weekday(): string {
   return new Date(at).toISOString().slice(0, 10);
 }
 
+let sites = 0;
 /** An extension packed and installed in a site of its own, the services it calls answered by `reply` after a moment. */
 async function site(name: string, reply: Reply) {
-  const store = await Store.open(join(dir, `${name}.db`));
+  const store = await Store.open(join(dir, `${name}-${++sites}.db`));
   const asked: string[] = [];
   const host = extensionHost(store, {
     log: () => {},
@@ -74,6 +76,44 @@ describe('a courier asked twice at once for the AWB of an order', () => {
         expect(shipments).toMatchObject([{ order: id, state: 'made' }]);
         const awb = String(shipments[0]!.awb);
         expect(said.sort()).toEqual([`AWB ${awb} made. Its label is on the order.`, `This order has AWB ${awb}. Its label is on the order.`]);
+      } finally {
+        host.close();
+        await store.close();
+      }
+    }, 30000);
+  }
+});
+
+describe('a courier that made the AWB and whose answer was lost', () => {
+  const lost = () => {
+    throw new Error('the connection was lost');
+  };
+  const couriers = [
+    ['sameday', samedayAnswers.sameday(), samedayAnswers.account, samedayAnswers.ours, '/api/awb', (b: string) => new URLSearchParams(b).get('clientInternalReference'), (url: URL, ref: string) => (url.pathname === `/api/client/awb/${ref}` ? { body: { awbNumber: '555001' } } : null)],
+    ['cargus', cargusAnswers.cargus(), cargusAnswers.account, cargusAnswers.ours, '/api/Awbs', (b: string) => JSON.parse(b).CustomString, (url: URL, ref: string) => (url.pathname === '/api/Awbs/GetByDate' ? { body: [{ BarCode: '555001', CustomString: ref }] } : null)],
+    ['fancourier', fanAnswers.fan(), fanAnswers.account, (over: Partial<Order>) => anOrder({ shipping: { id: 'fancourier:home', name: 'Fan Courier', price: 2000, pickup: '' }, ...over }), '/intern-awb', (b: string) => JSON.parse(b).shipments[0].info.costCenter, (url: URL, ref: string) => (url.pathname === '/reports/awb' ? { body: { data: [{ info: { awbNumber: 555001, costCenter: ref } }] } } : null)],
+  ] as const;
+  for (const [name, reply, account, ours, path, referenceIn, listed] of couriers) {
+    test(`${name}: the next press takes it over, and makes no other`, async () => {
+      let reference = '';
+      const { store, host, asked } = await site(name, (url, init) => {
+        if (url.pathname === path) {
+          reference = String(referenceIn(init.body));
+          return lost();
+        }
+        return (reference && listed(url, reference)) || reply(url, init);
+      });
+      try {
+        await store.saveExtensionRow(name, 'settings', account);
+        await store.setShopSettings({ on: true, cod: true, terms: '/terms/', shipping: [] });
+        await shopGate(store).formOrder({ title: 'Order', email: 'ana@example.com', name: 'Ana', total: 12000 } as Parameters<ReturnType<typeof shopGate>['formOrder']>[0]);
+        const [{ id }] = (await store.database().rows<{ id: string }>('SELECT id FROM shop_orders')) as [{ id: string }];
+        const order = ours({ id });
+        await expect(host.run(name, 'awb', { order })).rejects.toThrow('the connection was lost');
+        expect(await store.extensionRows(name, 'shipments')).toEqual([]);
+        expect(await host.run(name, 'awb', { order })).toBe('This order has AWB 555001. Its label is on the order.');
+        expect(asked.filter((p) => p === path)).toHaveLength(1);
+        expect(await store.extensionRows(name, 'shipments')).toMatchObject([{ order: id, awb: '555001', state: 'made' }]);
       } finally {
         host.close();
         await store.close();

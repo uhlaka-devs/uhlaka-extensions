@@ -4,7 +4,7 @@
  * followed until it is delivered. Fan Courier's API is answered here.
  */
 import { describe, expect, test } from 'bun:test';
-import { routeOf, same, weightOf } from '../../courier/courier.ts';
+import { daysOf, findInPages, referenceOf, routeOf, same, weightOf } from '../../courier/courier.ts';
 import { actions, lockersOf, tariffOf, whereOf } from '../index.ts';
 import { anOrder, courierHost, PDF, type Reply } from '../../courier/test/host.ts';
 import { account, cart, fan } from './answers.ts';
@@ -84,6 +84,42 @@ describe('the Fan Courier extension', () => {
     expect(made.info).not.toHaveProperty('cod');
     expect(made.recipient.pickupLocation).toBe('FB001');
     await expect(actions.awb({ order: anOrder() }, host)).rejects.toThrow('Order 7 is not delivered by Fan Courier.');
+  });
+
+  test('an AWB whose answer was lost is found in the days since the order and taken over; when Fan Courier cannot say, none is made', async () => {
+    const order = anOrder({ shipping: { id: 'fancourier:home', name: 'Fan Courier', price: 2000, pickup: '' }, createdAt: new Date(Date.now() - 86_400_000).toISOString() });
+    const [today, yesterday] = daysOf(order.createdAt) as [string, string];
+    const { host, calls, rows } = courierHost(
+      account,
+      (url, init) => {
+        if (url.pathname !== '/reports/awb') return fan()(url, init);
+        const mine = url.searchParams.get('date') === yesterday && url.searchParams.get('page') === '1';
+        return { body: { data: mine ? [{ info: { awbNumber: 1, costCenter: null } }, { info: { awbNumber: 2, costCenter: 'order-7-o1' } }] : [] } };
+      },
+      [order],
+    );
+    expect(await actions.awb({ order }, host)).toBe('This order has AWB 2. Its label is on the order.');
+    expect(calls.filter((c) => c.url.pathname === '/reports/awb').map((c) => c.url.searchParams.get('date'))).toEqual([today, yesterday]);
+    expect(calls.some((c) => c.url.pathname === '/intern-awb')).toBe(false);
+    expect(rows.shipments).toMatchObject([{ order: 'o1', awb: '2' }]);
+    for (const answer of [{ status: 502, body: 'down' }, { body: { status: 'fail' } }]) {
+      const down = courierHost(account, fan({ '/reports/awb': answer }), [order]);
+      await expect(actions.awb({ order }, down.host)).rejects.toThrow('No AWB was made: Fan Courier could not say whether order 7 has one already.');
+      expect(down.calls.some((c) => c.url.pathname === '/intern-awb')).toBe(false);
+    }
+  });
+
+  test('where an earlier AWB is looked for: one order’s reference, the days since it was placed, every page', async () => {
+    expect(referenceOf({ id: '0b9d6d5e-3a51-4c0e-8f11-9f3c2a7b1d5e', number: 1042 })).toBe('order-1042-9f3c2a7b1d5e');
+    // Romania's days: 23:30 UTC on the 23rd is the 24th there.
+    const now = Date.parse('2026-12-24T18:00:00Z');
+    expect(daysOf('2026-12-23T23:30:00Z', now)).toEqual(['2026-12-24']);
+    expect(daysOf('2026-12-22T10:00:00Z', now)).toEqual(['2026-12-24', '2026-12-23', '2026-12-22']);
+    expect(daysOf('2026-01-01T10:00:00Z', now)).toHaveLength(8);
+    expect(daysOf('', now)).toHaveLength(8);
+    // A courier that ignores the page number, and one whose list never ends.
+    expect(await findInPages('X', async () => ['a', 'b'], (r) => r, () => false)).toBe('');
+    await expect(findInPages('X', async (n) => [String(n)], (r) => r, () => false)).rejects.toThrow('X lists too many AWBs to look through');
   });
 
   test('what Fan Courier refuses is said, nothing is kept, and it may be asked again; a label that fails is fetched on the next press', async () => {

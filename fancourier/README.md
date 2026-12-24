@@ -31,7 +31,13 @@ has taken it, the order becomes **Sent** and the buyer gets the e-mail with the
 AWB; when it is delivered, the order becomes **Completed**. A parcel is
 followed for 30 days at most.
 
+Before it makes an AWB, the extension asks Fan Courier whether it has one with the
+order's reference (`order-1042-9f3c2a7b1d5e`: its number and the end of its id).
+So when Fan Courier made the AWB and the answer was lost on the way, the next try takes
+that one over. When Fan Courier cannot say, no AWB is made and the button says to try
+again later.
+
 Fan Courier's API (v2, `api.fancourier.ro`) is called as its documentation
 describes: `/login`, `/reports/awb/internal-tariff`, `/reports/pickup-points`,
-`/intern-awb`, `/awb/label` and `/reports/awb/tracking`. The tests answer it
+`/intern-awb`, `/reports/awb`, `/awb/label` and `/reports/awb/tracking`. The tests answer it
 in their place; try the first orders with a test account.

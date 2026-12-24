@@ -14,6 +14,7 @@ export const cargus =
     if (path === '/PickupLocations') return { body: [{ LocationId: 201234, Name: 'Depozit' }] };
     if (path === '/PudoPoints') return { body: [{ Id: 9001, Name: 'Ship & Go Kaufland', City: 'Cluj-Napoca', Address: 'Str. Fabricii 1' }, { Id: 9002, Name: 'Other', City: 'Dej', Address: 'x' }] };
     if (path === '/ShippingCalculation') return { body: { Subtotal: 15, Tax: 3.15, GrandTotal: 18.15 } };
+    if (path === '/Awbs/GetByDate') return { body: [] };
     if (path === '/Awbs') return { body: 1012345678 };
     if (path === '/AwbDocuments') return { body: PDF };
     if (path === '/AwbTrace') return { body: [{ Code: '1012345678', Event: [] }] };

@@ -6,7 +6,7 @@
  * this file only talks to Cargus's API (urgentcargus.azure-api.net), through
  * `host.fetch`.
  */
-import { call, type CommonSettings, type Courier, courierActions, type Locker, same, type Where } from '../courier/courier.ts';
+import { call, type CommonSettings, type Courier, courierActions, findInPages, type Locker, PAGE, same, type Where } from '../courier/courier.ts';
 
 type Host = import('@uhlaka/sdk').ExtensionHost;
 
@@ -120,6 +120,20 @@ export const cargus: Courier<Settings> = {
     return lockersOf(await get(host, s, '/PudoPoints'), place.town);
   },
 
+  /** Cargus lists the AWBs of a period, each with the reference it was made with. */
+  async find(host, s, { reference, days }) {
+    const us = (day: string) => `${day.slice(5)}-${day.slice(0, 4)}`;
+    // To tomorrow: the documentation does not say that the last day is whole.
+    const last = new Date(Date.parse(days[0]!) + 86_400_000).toISOString().slice(0, 10);
+    const page = async (n: number) => {
+      const query = new URLSearchParams({ FromDate: us(days.at(-1)!), ToDate: us(last), pageNumber: String(n), itemsPerPage: String(PAGE) });
+      const answer = (await get(host, s, `/Awbs/GetByDate?${query}`)) || [];
+      if (!Array.isArray(answer)) throw new Error(`Cargus did not list its AWBs: ${JSON.stringify(answer).slice(0, 200)}`);
+      return answer as { BarCode?: unknown; CustomString?: unknown; Status?: unknown }[];
+    };
+    return findInPages('Cargus', page, (a) => String(a.BarCode ?? ''), (a) => a.CustomString === reference && !!a.BarCode && !/anulat|[sș]ters|cancel|delet/i.test(String(a.Status ?? '')));
+  },
+
   async create(host, s, parcel) {
     const { order } = parcel;
     const b = order.buyer;
@@ -149,7 +163,7 @@ export const cargus: Courier<Settings> = {
       ShipmentPayer: 1,
       Observations: `Order ${order.number}`,
       PackageContent: parcel.content,
-      CustomString: `order-${order.number}`,
+      CustomString: parcel.reference,
       ParcelCodes: [{ Code: '0', Type: 1, Weight: weight, Length: 10, Width: 10, Height: 10 }],
     });
     // Cargus answers the AWB's number alone.

@@ -11,6 +11,7 @@ export interface Order {
   id: string;
   number: number;
   state: string;
+  createdAt: string;
   email: string;
   language: string;
   buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; company: null };
@@ -26,6 +27,7 @@ export const anOrder = (over: Partial<Order> = {}): Order => ({
   id: 'o1',
   number: 7,
   state: 'paid',
+  createdAt: new Date().toISOString(),
   email: 'ana@example.com',
   language: 'ro',
   buyer: { name: 'Ana Pop', email: 'ana@example.com', phone: '0722000000', street: 'Str. Mare 2', town: 'Cluj-Napoca', county: 'Cluj', postcode: '400000', company: null },
