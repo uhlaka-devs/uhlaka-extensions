@@ -2,7 +2,7 @@
   "name": "sms",
   "displayName": "SMS",
   "description": "Text messages for the whole site: a booking confirmed, a reminder, an order paid or sent, and a text to you when a booking or an order comes. Sent through Twilio (any country) or SendSMS.ro (Romania), with your own account: you pay the provider for each message. A visitor gets one only when they tick the box for it.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",
