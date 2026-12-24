@@ -336,6 +336,17 @@ describe('the owner’s calendar feed', () => {
     expect(rows.settings![0]!.feed).not.toBe(feed);
     expect(await actions.calendar({ query: { k }, now: NOW }, host)).toEqual({ status: 404, body: 'not found\n' });
   });
+
+  test('holds every booking past the first 500', async () => {
+    const { host, rows } = fresh({ entries: { service: [SALON] } });
+    await book(host, '/services/cut/', { date: '2026-12-08', time: '10:00', who: 'Maria', name: 'Ana' });
+    await actions.tick({ now: NOW }, host);
+    const { id: _id, ...one } = rows.bookings![0]!;
+    for (let i = 1; i <= 600; i++) await host.collections.insert('bookings', { ...one, key: `${String(one.key)}:${i}`, at: Number(one.at) + i * 60_000 });
+    const k = new URL(String(rows.settings![0]!.feed)).searchParams.get('k')!;
+    const answer = (await actions.calendar({ query: { k }, now: NOW }, host)) as { body: string };
+    expect(answer.body.split('BEGIN:VEVENT').length - 1).toBe(601);
+  });
 });
 
 describe('a feed for each person or room (ADR 0154 d9)', () => {

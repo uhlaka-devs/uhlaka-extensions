@@ -2,7 +2,7 @@
   "name": "courses",
   "displayName": "Courses",
   "description": "Courses made of lessons, as pages of the site drawn with its theme (ADR 0089). Learners sign in with their visitor account, mark lessons done, pass tests and follow their progress in My account. A free course asks only for an account; one sold by the shop is for its buyers.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0",
   "uhlakaMaxVersion": "2.0.0",

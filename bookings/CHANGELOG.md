@@ -6,6 +6,8 @@ A calendar feed for each person or room (ADR 0154 d9): Settings → Bookings
 lists one private address for each, holding only their bookings, its name
 the site's and the person's; the whole feed stays as it was.
 
+A calendar feed holds every booking from a month ago on, up to 5,000; before, it stopped at the first 500.
+
 A deposit (ADR 0154 d10): a service may ask for a percent when booking (one
 date, with the services added after it, or a stay; a series is paid whole).
 The order holds the deposit; the days the owner sets before the date, the

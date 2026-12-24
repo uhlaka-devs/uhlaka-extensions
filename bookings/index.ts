@@ -238,6 +238,8 @@ const localeOf = (language: unknown): string => (wordsFor(language) === WORDS.ro
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
+/** The most bookings a calendar feed holds, from a month ago on. */
+const FEED_MOST = 5000;
 /** At most so many rows are handled by one run of the job; the rest by the next. */
 const AT_ONCE = 100;
 
@@ -1532,7 +1534,13 @@ export const actions = {
     const person = key && who && input.query?.p ? (await personKeyOf(key, who)) === input.query.p : false;
     if (!key || (!person && (!asked || asked !== key))) return { status: 404, body: 'not found\n' };
     const now = typeof input.now === 'number' ? input.now : Date.now();
-    const { rows } = await host.collections.find('bookings', { where: { state: { ne: 'cancelled' }, at: { gte: now - 31 * DAY }, ...(person ? { who } : {}) }, order: 'at', limit: 500 });
+    // Page by page, as the host answers 500 at once: a busy calendar's later bookings are in the feed too, up to a bound.
+    const rows: Record<string, unknown>[] = [];
+    for (let offset = 0; offset < FEED_MOST; offset += 500) {
+      const page = await host.collections.find('bookings', { where: { state: { ne: 'cancelled' }, at: { gte: now - 31 * DAY }, ...(person ? { who } : {}) }, order: 'at', limit: 500, offset });
+      rows.push(...page.rows);
+      if (page.rows.length < 500) break;
+    }
     const site = await host.site().catch(() => ({ name: 'Bookings', url: '' }));
     let domain = 'uhlaka';
     try {
