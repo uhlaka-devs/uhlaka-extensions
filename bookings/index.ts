@@ -634,6 +634,14 @@ export async function freeTimes(host: Host, plan: Plan, settings: Settings, day:
 }
 
 /**
+ * Holds the calendar until the action ends (ADR 0110 d6): whoever books,
+ * cancels or pays at the same moment waits, then sees what this one wrote.
+ * Asked for before looking at what is free. One name for all services, as
+ * they share people and rooms.
+ */
+const holdCalendar = (host: Host): Promise<void> => host.claim('calendar');
+
+/**
  * Takes the first free seat of a time: a row with the key `<service>:<start>:<n>`,
  * unique, so that two people booking at once never both take the last one.
  * Null when every seat is taken.
@@ -965,6 +973,7 @@ async function stay(input: Posted & { now?: number }, host: Host, service: Servi
   };
   let taken: Row | null = null;
   if (!closed) {
+    await holdCalendar(host);
     for (const who of calendarsFor(service, asked)) {
       if (!(await stayFree(host, service, settings, who, nights))) continue;
       const kept = await host.collections.insert('bookings', { ...row, who, label: who ? `${entry.title} · ${who} · ${name}` : row.label, key: `${entry.slug}:${who}:stay:${String(row.secret).slice(0, 12)}` });
@@ -1202,6 +1211,8 @@ export const actions = {
     if (repeat && !(Number.isInteger(times) && times >= 2 && times <= service.repeatMost)) return { page: { title: entry.title, blocks: [text(say(words.timesAsk, { most: service.repeatMost })), button(words.backButton, entry.address)] } };
     let day = typeof f.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.date) ? f.date : wallOf(now, settings.zone).slice(0, 10);
     const time = typeof f.time === 'string' && /^\d{2}:\d{2}$/.test(f.time) ? f.time : '';
+    // A time asked for is about to be taken; looking at the free ones holds nobody up.
+    if (time) await holdCalendar(host);
     const busy: Busy = new Map();
     let free = await freeTimes(host, plan, settings, day, now, asked, busy);
     const dates = (first: string) => Array.from({ length: times }, (_, i) => dayAfter(first, i * (STEPS[repeat] ?? 0)));
@@ -1333,6 +1344,8 @@ export const actions = {
     const secret = posted?.get('s') ?? input.query?.s ?? '';
     const language = input.query?.l;
     const words = wordsFor(language);
+    // Pressed twice, the second finds it cancelled.
+    if (posted && id) await holdCalendar(host);
     const row = id ? await host.collections.read('bookings', id) : null;
     if (!row || !secret || row.secret !== secret) return { page: { title: words.goneTitle, blocks: [text(words.goneText), button(words.backButton, '/')] } };
     const settings = await settingsOf(host);
@@ -1455,6 +1468,8 @@ export const actions = {
   async paid(input: { id?: unknown }, host: Host) {
     const id = String(input.id ?? '');
     if (!id) return;
+    // Told once: waited for too long, the payment is taken in all the same.
+    await holdCalendar(host).catch(() => {});
     // The rest of a deposit (ADR 0154 d10): paid whole now.
     const rested = (await host.collections.find('bookings', { where: { rest: id }, limit: 500 })).rows;
     for (const row of rested) await host.collections.update('bookings', String(row.id), { rest_paid: true });
@@ -1492,6 +1507,7 @@ export const actions = {
   async refunded(input: { id?: unknown; refund?: { partial?: unknown } }, host: Host) {
     const id = String(input.id ?? '');
     if (!id || input.refund?.partial === true) return;
+    await holdCalendar(host).catch(() => {});
     const { rows } = await host.collections.find('bookings', { where: { order: id, state: { ne: 'cancelled' } }, order: 'at', limit: 500 });
     const services = await host.entries('service').catch(() => [] as Entry[]);
     for (const row of rows) await release(host, row);
@@ -1507,6 +1523,7 @@ export const actions = {
     const now = typeof input.now === 'number' ? input.now : typeof input.at === 'string' && !Number.isNaN(Date.parse(input.at)) ? Date.parse(input.at) : Date.now();
     const settings = await settingsOf(host);
     await feedAddress(host, settings).catch(() => {});
+    await holdCalendar(host);
     const late = await host.collections.find('bookings', { where: { state: 'held', held: { lte: now } }, order: 'held', limit: AT_ONCE });
     for (const row of late.rows) await release(host, row);
     await rests(host, now).catch(() => {});

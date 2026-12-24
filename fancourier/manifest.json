@@ -2,9 +2,9 @@
   "name": "fancourier",
   "displayName": "Fan Courier",
   "description": "Delivery by Fan Courier: its price at checkout (the owner's fixed price, or Fan Courier's own), FANbox lockers in the buyer's town, the AWB made from the order with its PDF label and cash on delivery, and the parcel followed until it is delivered, the buyer told. Needs a Fan Courier contract: the user, password and client id of its account.",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "publisher": "uhlaka",
-  "uhlakaMinVersion": "0.1.0",
+  "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",
   "egress": [
     "api.fancourier.ro"

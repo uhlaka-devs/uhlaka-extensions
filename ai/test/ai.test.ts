@@ -111,6 +111,7 @@ function fakeHost(rows: Record<string, unknown>[], answer: (url: string, body: R
       take: async (_c, id, numbers) => ({ ...numbers, id }),
       find: async () => ({ rows: [], count: 0 }),
     },
+    claim: async () => {},
     later: async () => '',
     files: { put: async () => '', remove: async () => {} },
     members: { get: async () => null, find: async () => null, levels: async () => [], give: async () => [], take: async () => [] },

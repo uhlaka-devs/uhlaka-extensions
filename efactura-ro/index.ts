@@ -157,6 +157,8 @@ export const actions = {
   async upload(input: Queued, host: Host) {
     const invoice = String(input.input?.invoice ?? '');
     const round = Number(input.input?.round ?? 0);
+    // Queued twice (by a sign-in, or a button pressed twice), it goes to ANAF once: the second finds it sent (ADR 0110 d6).
+    await host.claim(`upload:${invoice}`);
     const row = await rowOf(host, invoice);
     if (!row || row.state !== 'waiting') return;
     let doc: InvoiceDoc;
