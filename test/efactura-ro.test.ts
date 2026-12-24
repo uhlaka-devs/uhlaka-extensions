@@ -107,7 +107,9 @@ describe('packed and run by the program', () => {
       // The queued upload, as the clock runs it: once what the extension wrote on hearing of the
       // invoice is kept (an action's writes are committed when it returns, after the order shows it).
       for (let i = 0; i < 300 && !(await store.extensionRows('efactura-ro', 'sent')).length; i++) await Bun.sleep(20);
-      await host.run('efactura-ro', 'upload', { input: { invoice: invoice.id }, tries: 0 });
+      // Queued twice, as when a sign-in sends on what waited, it goes once (ADR 0110 d6).
+      await Promise.all([1, 2].map(() => host.run('efactura-ro', 'upload', { input: { invoice: invoice.id }, tries: 0 })));
+      expect(out.filter((o) => o.url.includes('/uploadb2c'))).toHaveLength(1);
       expect(out[0]?.url).toBe('https://api.anaf.ro/test/FCTEL/rest/uploadb2c?standard=UBL&cif=12345674');
       const sentFile = out[0]?.body ?? '';
       expect(sentFile).toContain('urn:efactura.mfinante.ro:CIUS-RO:1.0.1');

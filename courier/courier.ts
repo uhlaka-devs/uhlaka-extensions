@@ -177,38 +177,34 @@ export function courierActions<S extends CommonSettings>(courier: Courier<S>) {
 
   /**
    * Makes the AWB of an order, once: a second ask, from the button or from
-   * the job, finds the one made. The row is kept before the courier is
-   * asked, so that two asks at once do not make two AWBs.
+   * the job, finds the one made. The order's name is claimed before looking
+   * (ADR 0110 d6), so two asks at once do not make two AWBs: the second waits
+   * for the first, and finds it.
    */
   async function make(host: Host, order: LentOrder): Promise<{ awb: string; label: boolean; made: boolean }> {
     const route = routeOf(courier, order);
     if (!route.ours) throw new Error(`Order ${order.number} is not delivered by ${courier.title}.`);
     const settings = await ready(host);
+    await host.claim(`awb:${order.id}`).catch(() => {
+      throw new Error(`The AWB of order ${order.number} is being made: look again in a minute.`);
+    });
     const had = await shipmentOf(host, order.id);
     if (had?.awb) return { awb: had.awb, label: had.labelled || (await labelled(host, settings, had, order.id)), made: false };
-    if (had) throw new Error(`The AWB of order ${order.number} is being made: look again in a minute.`);
-    const row = (await host.collections.insert('shipments', { order: order.id, number: order.number, awb: '', state: 'making', labelled: false, since: new Date().toISOString() })) as unknown as Shipment;
-    let awb: string;
-    try {
-      awb = line(
-        await courier.create(host, settings, {
-          order,
-          weight: weightOf(order.lines, settings.default_weight),
-          cod: order.payment === 'cod' ? order.totals.total : 0,
-          locker: route.locker,
-          content: contentOf(order),
-        }),
-        40,
-      );
-      if (!awb) throw new Error(`${courier.title} did not give an AWB number`);
-    } catch (error) {
-      // Nothing was made: it may be asked again.
-      await host.collections.delete('shipments', row.id);
-      throw error;
-    }
-    const shipment = (await host.collections.update('shipments', row.id, { awb, state: 'made' })) as unknown as Shipment;
+    const awb = line(
+      await courier.create(host, settings, {
+        order,
+        weight: weightOf(order.lines, settings.default_weight),
+        cod: order.payment === 'cod' ? order.totals.total : 0,
+        locker: route.locker,
+        content: contentOf(order),
+      }),
+      40,
+    );
+    if (!awb) throw new Error(`${courier.title} did not give an AWB number`);
+    const row = { order: order.id, number: order.number, awb, state: 'made', labelled: false, since: new Date().toISOString() };
+    const shipment = (had ? await host.collections.update('shipments', had.id, row) : await host.collections.insert('shipments', row)) as unknown as Shipment;
     await host.orders.tracking(order.id, awb);
-    const label = await labelled(host, settings, { ...row, ...shipment, awb }, order.id);
+    const label = await labelled(host, settings, shipment, order.id);
     await host.later('follow', { order: order.id }, FIRST_FOLLOW_MINUTES);
     return { awb, label, made: true };
   }

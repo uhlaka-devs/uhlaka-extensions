@@ -2,7 +2,7 @@
   "name": "efactura-ro",
   "displayName": "e-Factura (Romania)",
   "description": "Sends each invoice and credit note the site makes itself to ANAF's e-Factura (SPV), written under CIUS-RO, and says on the order where it is: sent with its upload index, accepted (with ANAF's signed ZIP kept on the order) or refused with ANAF's reasons. For a shop whose invoices Uhlaka makes (Settings → Shop → Invoices). Needs an application registered in ANAF's SPV with your qualified certificate: its client ID and secret, the company's CIF, and one sign-in with the certificate.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",

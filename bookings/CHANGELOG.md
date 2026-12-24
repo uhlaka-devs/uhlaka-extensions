@@ -6,6 +6,8 @@ A calendar feed for each person or room (ADR 0154 d9): Settings → Bookings
 lists one private address for each, holding only their bookings, its name
 the site's and the person's; the whole feed stays as it was.
 
+Two visitors who book, or cancel, at the same moment are taken one after the other (`host.claim`, ADR 0110 d6): the second sees what the first took, and is shown the times still free.
+
 A calendar feed holds every booking from a month ago on, up to 5,000; before, it stopped at the first 500.
 
 A deposit (ADR 0154 d10): a service may ask for a percent when booking (one
