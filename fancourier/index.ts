@@ -5,7 +5,7 @@
  * What the three couriers share is in `../courier/courier.ts`; this file only
  * talks to Fan Courier's API (v2, api.fancourier.ro), through `host.fetch`.
  */
-import { call, type CommonSettings, type Courier, courierActions, type Locker, pdf, same, type Where } from '../courier/courier.ts';
+import { call, type CommonSettings, type Courier, courierActions, findInPages, type Locker, PAGE, pdf, same, type Where } from '../courier/courier.ts';
 
 type Host = import('@uhlaka/sdk').ExtensionHost;
 
@@ -94,6 +94,21 @@ export const fancourier: Courier<Settings> = {
     return lockersOf(await call(host, 'Fan Courier', `${API}/reports/pickup-points?${query}`, { headers: await headers(host, s) }), place.town);
   },
 
+  /** Fan Courier lists the AWBs of a day, each with the cost centre it was made with; a deleted one leaves the list. */
+  async find(host, s, { reference, days }) {
+    for (const date of days) {
+      const page = async (n: number) => {
+        const query = new URLSearchParams({ clientId: s.client_id, date, perPage: String(PAGE), page: String(n) });
+        const answer = (await call(host, 'Fan Courier', `${API}/reports/awb?${query}`, { headers: await headers(host, s) })) as { data?: unknown } | null;
+        if (!Array.isArray(answer?.data)) throw new Error(`Fan Courier did not list its AWBs: ${JSON.stringify(answer).slice(0, 200)}`);
+        return answer.data as { info?: { awbNumber?: unknown; costCenter?: unknown } }[];
+      };
+      const awb = await findInPages('Fan Courier', page, (a) => String(a.info?.awbNumber ?? ''), (a) => a.info?.costCenter === reference && !!a.info.awbNumber);
+      if (awb) return awb;
+    }
+    return '';
+  },
+
   async create(host, s, parcel) {
     const { order } = parcel;
     const b = order.buyer;
@@ -106,7 +121,7 @@ export const fancourier: Courier<Settings> = {
         ...(parcel.cod ? { cod: parcel.cod / 100, declaredValue: parcel.cod / 100 } : {}),
         content: parcel.content,
         observation: `Order ${order.number}`,
-        costCenter: `order-${order.number}`,
+        costCenter: parcel.reference,
       },
       recipient: {
         name: b.company?.name || b.name,

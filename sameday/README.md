@@ -23,8 +23,14 @@ order, the cash to collect when it is paid on delivery, then Sent and
 Completed as Sameday reports the parcel. The order's page shows its shipment,
 under "Sameday shipments".
 
+Before it makes an AWB, the extension asks Sameday whether it has one with the
+order's reference (`order-1042-9f3c2a7b1d5e`: its number and the end of its id).
+So when Sameday made the AWB and the answer was lost on the way, the next try takes
+that one over. When Sameday cannot say, no AWB is made and the button says to try
+again later.
+
 Sameday's API is called as its documentation describes: `/api/authenticate`,
 `/api/client/pickup-points`, `/api/client/services`, `/api/client/lockers`,
-`/api/awb/estimate-cost`, `/api/awb`, `/api/awb/download/<awb>` and
-`/api/client/awb/<awb>/status`. The tests answer it in their place; try the
+`/api/awb/estimate-cost`, `/api/awb`, `/api/client/awb/<reference>`,
+`/api/awb/download/<awb>` and `/api/client/awb/<awb>/status`. The tests answer it in their place; try the
 first orders with the demo account.

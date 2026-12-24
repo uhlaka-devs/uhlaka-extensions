@@ -2,7 +2,7 @@
   "name": "sameday",
   "displayName": "Sameday",
   "description": "Delivery by Sameday: its price at checkout (the owner's fixed price, or Sameday's own), easybox lockers in the buyer's town, the AWB made from the order with its PDF label and cash on delivery, and the parcel followed until it is delivered, the buyer told. Needs a Sameday contract: the user and password of its API account (or of Sameday's demo, to try it).",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "publisher": "uhlaka",
   "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",

@@ -6,7 +6,7 @@
  * talks to Sameday's API (api.sameday.ro, or its demo for a test account),
  * through `host.fetch`.
  */
-import { call, type CommonSettings, type Courier, courierActions, type Locker, pdf, same, type Where } from '../courier/courier.ts';
+import { call, type CommonSettings, type Courier, courierActions, type Locker, pdf, Refused, same, type Where } from '../courier/courier.ts';
 
 type Host = import('@uhlaka/sdk').ExtensionHost;
 
@@ -180,6 +180,22 @@ export const sameday: Courier<Settings> = {
     return lockersOf(await get(host, s, '/api/client/lockers'), place.town);
   },
 
+  /** Sameday finds an AWB by the reference it was made with, and answers 404 for none. */
+  async find(host, s, { reference }) {
+    let awb = '';
+    try {
+      const answer = (await get(host, s, `/api/client/awb/${encodeURIComponent(reference)}`)) as { awbNumber?: unknown } | null;
+      awb = String(answer?.awbNumber ?? '');
+    } catch (error) {
+      if (error instanceof Refused && error.status === 404) return '';
+      throw error;
+    }
+    if (!awb) throw new Error('Sameday did not say which AWB it has');
+    // Cancelled at Sameday by the owner: a new one may be made.
+    const status = (await get(host, s, `/api/client/awb/${encodeURIComponent(awb)}/status`)) as { expeditionSummary?: { canceled?: unknown } } | null;
+    return status?.expeditionSummary?.canceled === true ? '' : awb;
+  },
+
   async create(host, s, parcel) {
     const { order } = parcel;
     const b = order.buyer;
@@ -189,7 +205,7 @@ export const sameday: Courier<Settings> = {
       cod: parcel.cod,
       recipient: recipient(b, { name: b.name, phone: b.phone, email: b.email || order.email, company: b.company?.name ?? '' }),
     });
-    const answer = (await post(host, s, '/api/awb', { ...values, clientInternalReference: `order-${order.number}`, observation: parcel.content })) as { awbNumber?: unknown };
+    const answer = (await post(host, s, '/api/awb', { ...values, clientInternalReference: parcel.reference, observation: parcel.content })) as { awbNumber?: unknown };
     if (!answer?.awbNumber) throw new Error(`Sameday did not make the AWB: ${JSON.stringify(answer).slice(0, 300)}`);
     return String(answer.awbNumber);
   },

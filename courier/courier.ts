@@ -30,6 +30,7 @@ export interface LentOrder {
   id: string;
   number: number;
   state: string;
+  createdAt: string;
   email: string;
   language: string;
   buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; company: { name: string } | null };
@@ -60,6 +61,8 @@ export interface Parcel {
   locker: string;
   /** What is inside, in a line: the products' names. */
   content: string;
+  /** Written on the AWB, and no other order's: what `find` looks for. */
+  reference: string;
 }
 
 /** Where a parcel is: not taken yet, on its way, delivered, or sent back. */
@@ -83,6 +86,13 @@ export interface Courier<S extends CommonSettings> {
   /** What it costs to send this, in bani with VAT. */
   price: (host: Host, settings: S, ask: { weight: number; place: Place; locker: boolean }) => Promise<number>;
   lockers: (host: Host, settings: S, place: Place) => Promise<Locker[]>;
+  /**
+   * The AWB the courier already has with this reference, or '' for none; a
+   * cancelled one is none. Throws when the courier cannot say, so that a
+   * second AWB is never made on a guess. `days` are the days to look in, for a
+   * courier that lists its AWBs by day: Romania's, `YYYY-MM-DD`, newest first.
+   */
+  find: (host: Host, settings: S, ask: { reference: string; days: string[] }) => Promise<string>;
   /** Makes the AWB: its number. */
   create: (host: Host, settings: S, parcel: Parcel) => Promise<string>;
   /** The AWB's label, a PDF, in base64. */
@@ -137,6 +147,48 @@ const line = (value: unknown, max: number): string =>
 /** What goes in the parcel, as one line. */
 export const contentOf = (order: LentOrder): string => line(order.lines.map((l) => `${l.quantity} × ${l.name}`).join(', '), 100) || `Order ${order.number}`;
 
+/**
+ * What an order's AWB is known by at the courier: its number, for people, and
+ * the end of its id, since two shops with one contract, or a shop started
+ * again, both have an order 7. At most 40 characters (Fan Courier's limit).
+ */
+export const referenceOf = (order: Pick<LentOrder, 'id' | 'number'>): string => `order-${order.number}-${order.id.replace(/[^A-Za-z0-9]/g, '').slice(-12)}`;
+
+/** How far back an AWB whose answer was lost is looked for. */
+const FIND_DAYS = 7;
+
+/** The days an order's AWB may have been made in: from the order's own to today, at most FIND_DAYS back; newest first. */
+export function daysOf(createdAt: string, now = Date.now()): string[] {
+  const day = (at: number) => new Date(at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' });
+  const placed = Date.parse(createdAt);
+  const first = day(Number.isFinite(placed) ? placed : 0);
+  const [y, m, d] = day(now).split('-').map(Number) as [number, number, number];
+  const back = Array.from({ length: FIND_DAYS + 1 }, (_, i) => new Date(Date.UTC(y, m - 1, d - i)).toISOString().slice(0, 10));
+  return back.filter((one, i) => i === 0 || one >= first);
+}
+
+/** How many AWBs are asked for at once, and the most pages read before giving up. */
+export const PAGE = 100;
+const PAGES_MAX = 100;
+
+/**
+ * Reads a courier's list page by page until `match` gives an AWB. It ends at
+ * an empty page, or one that only repeats what was read: a courier may give
+ * fewer in a page than it was asked for, so a short page is not the last.
+ */
+export async function findInPages<T>(title: string, page: (n: number) => Promise<T[]>, key: (row: T) => string, match: (row: T) => boolean): Promise<string> {
+  const seen = new Set<string>();
+  for (let n = 1; n <= PAGES_MAX; n++) {
+    const rows = await page(n);
+    const found = rows.find(match);
+    if (found) return key(found);
+    const before = seen.size;
+    for (const row of rows) seen.add(key(row));
+    if (seen.size === before) return '';
+  }
+  throw new Error(`${title} lists too many AWBs to look through`);
+}
+
 const POINT_ID = /^[A-Za-z0-9._-]{1,40}$/;
 
 interface Shipment {
@@ -180,6 +232,10 @@ export function courierActions<S extends CommonSettings>(courier: Courier<S>) {
    * the job, finds the one made. The order's name is claimed before looking
    * (ADR 0110 d6), so two asks at once do not make two AWBs: the second waits
    * for the first, and finds it.
+   *
+   * The courier is asked first whether it has the order's AWB already: made
+   * at an earlier try whose answer was lost on the way, it is taken over. When
+   * the courier cannot say, none is made.
    */
   async function make(host: Host, order: LentOrder): Promise<{ awb: string; label: boolean; made: boolean }> {
     const route = routeOf(courier, order);
@@ -190,23 +246,28 @@ export function courierActions<S extends CommonSettings>(courier: Courier<S>) {
     });
     const had = await shipmentOf(host, order.id);
     if (had?.awb) return { awb: had.awb, label: had.labelled || (await labelled(host, settings, had, order.id)), made: false };
-    const awb = line(
-      await courier.create(host, settings, {
+    const reference = referenceOf(order);
+    const earlier = await courier.find(host, settings, { reference, days: daysOf(order.createdAt) }).catch((error: unknown) => {
+      throw new Error(`No AWB was made: ${courier.title} could not say whether order ${order.number} has one already. Try again later. (${error instanceof Error ? error.message : String(error)})`);
+    });
+    const made =
+      earlier ||
+      (await courier.create(host, settings, {
         order,
         weight: weightOf(order.lines, settings.default_weight),
         cod: order.payment === 'cod' ? order.totals.total : 0,
         locker: route.locker,
         content: contentOf(order),
-      }),
-      40,
-    );
+        reference,
+      }));
+    const awb = line(made, 40);
     if (!awb) throw new Error(`${courier.title} did not give an AWB number`);
     const row = { order: order.id, number: order.number, awb, state: 'made', labelled: false, since: new Date().toISOString() };
     const shipment = (had ? await host.collections.update('shipments', had.id, row) : await host.collections.insert('shipments', row)) as unknown as Shipment;
     await host.orders.tracking(order.id, awb);
     const label = await labelled(host, settings, shipment, order.id);
     await host.later('follow', { order: order.id }, FIRST_FOLLOW_MINUTES);
-    return { awb, label, made: true };
+    return { awb, label, made: !earlier };
   }
 
   /** When the owner chose it, the AWB is made by itself: queued, so that what fails is tried again. */
@@ -316,6 +377,16 @@ export function courierActions<S extends CommonSettings>(courier: Courier<S>) {
   };
 }
 
+/** What a courier refused, with the status it answered. */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 /** The response of a courier's API as JSON; what it refused is thrown with its words. */
 export async function call(host: Host, title: string, url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<unknown> {
   const answer = await host.fetch(url, init);
@@ -328,7 +399,7 @@ export async function call(host: Host, title: string, url: string, init: { metho
   }
   if (answer.status >= 400) {
     const said = typeof parsed === 'string' ? parsed : parsed && typeof parsed === 'object' ? ((parsed as { message?: unknown; error?: unknown; Message?: unknown }).message ?? (parsed as { error?: unknown }).error ?? (parsed as { Message?: unknown }).Message) : null;
-    throw new Error(`${title} answered ${answer.status}: ${line(typeof said === 'string' ? said : JSON.stringify(said ?? answer.body), 200)}`);
+    throw new Refused(`${title} answered ${answer.status}: ${line(typeof said === 'string' ? said : JSON.stringify(said ?? answer.body), 200)}`, answer.status);
   }
   return parsed;
 }

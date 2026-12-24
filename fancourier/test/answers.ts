@@ -24,6 +24,7 @@ export const fan =
         },
       };
     if (path === '/intern-awb') return { body: { response: [{ awbNumber: 2345678901, errors: null }] } };
+    if (path === '/reports/awb') return { body: { status: 'success', perPage: 100, currentPage: 1, total: 0, data: [] } };
     if (path === '/awb/label') return { body: '', base64: PDF };
     if (path === '/reports/awb/tracking') return { body: { data: [{ events: [] }] } };
     return { status: 404, body: { message: 'no such page' } };
