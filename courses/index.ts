@@ -151,9 +151,20 @@ async function enrol(host: Host, visitor: string, course: string, via: 'free' | 
   return { row, made: true };
 }
 
+/** Every row a query finds, page by page: the host answers at most 500 at once. Stops at a bound no site reaches. */
+async function findAll(host: Host, collection: string, where: Record<string, unknown>): Promise<Row[]> {
+  const all: Row[] = [];
+  for (let offset = 0; offset < 100_000; offset += 500) {
+    const { rows, count } = await host.collections.find(collection, { where, limit: 500, offset });
+    all.push(...(rows as Row[]));
+    if (rows.length < 500 || all.length >= count) break;
+  }
+  return all;
+}
+
 /** The lessons a learner marked as done, by slug. */
 async function doneBy(host: Host, visitor: string): Promise<Set<string>> {
-  const { rows } = await host.collections.find('progress', { where: { visitor }, limit: 500 });
+  const rows = await findAll(host, 'progress', { visitor });
   return new Set(rows.map((r) => String(r.lesson)));
 }
 
@@ -287,8 +298,8 @@ export const actions = {
     const asked = slugs(input.entries);
     const values: Record<string, number> = {};
     for (const course of asked) {
-      const { rows, count } = await host.collections.find('enrolments', { where: { course }, limit: 500 });
-      values[course] = input.column === 'finished' ? rows.filter((r) => !!r.finished).length : count;
+      const where = input.column === 'finished' ? { course, finished: { ne: '' } } : { course };
+      values[course] = (await host.collections.find('enrolments', { where, limit: 0 })).count;
     }
     return { values };
   },
@@ -390,8 +401,8 @@ export const actions = {
     const visitor = typeof input.visitor === 'string' ? input.visitor : '';
     if (!visitor) return {};
     const strip = (rows: Row[]) => rows.map(({ id: _id, key: _key, visitor: _visitor, ...rest }) => rest);
-    const [enrolments, progress, results] = await Promise.all(['enrolments', 'progress', 'results'].map((c) => host.collections.find(c, { where: { visitor }, limit: 500 })));
-    return { enrolments: strip(enrolments!.rows), lessonsDone: strip(progress!.rows), tests: strip(results!.rows) };
+    const [enrolments, progress, results] = await Promise.all(['enrolments', 'progress', 'results'].map((c) => findAll(host, c, { visitor })));
+    return { enrolments: strip(enrolments!), lessonsDone: strip(progress!), tests: strip(results!) };
   },
 
   /**
@@ -456,8 +467,8 @@ export const actions = {
     const [courses, lessons, enrolments, progress] = await Promise.all([
       host.entries('course'),
       host.entries('lesson'),
-      host.collections.find('enrolments', { where: { visitor: { ne: '' } }, limit: 500 }),
-      host.collections.find('progress', { where: { at: { gte: since } }, limit: 500 }),
+      findAll(host, 'enrolments', { visitor: { ne: '' } }),
+      findAll(host, 'progress', { at: { gte: since } }),
     ]);
     const title = (slug: unknown): string => courses.find((c) => c.slug === slug)?.title ?? String(slug);
     const count = (rows: Row[], label: (row: Row) => string) => {
@@ -465,11 +476,11 @@ export const actions = {
       for (const row of rows) by.set(label(row), (by.get(label(row)) ?? 0) + 1);
       return [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 20).map(([label, value]) => ({ label, value }));
     };
-    const started = enrolments.rows.filter((r) => String(r.started ?? '') >= since);
-    const finished = enrolments.rows.filter((r) => typeof r.finished === 'string' && r.finished >= since);
+    const started = enrolments.filter((r) => String(r.started ?? '') >= since);
+    const finished = enrolments.filter((r) => typeof r.finished === 'string' && r.finished >= since);
     // Where those who have not finished stopped: the first lesson of their course they have not done.
     const stopped: Row[] = [];
-    for (const row of enrolments.rows.filter((r) => !r.finished)) {
+    for (const row of enrolments.filter((r) => !r.finished)) {
       const course = courses.find((c) => c.slug === row.course);
       if (!course) continue;
       const done = await doneBy(host, String(row.visitor));
@@ -480,7 +491,7 @@ export const actions = {
       totals: [
         { label: 'Enrolled', value: started.length },
         { label: 'Finished', value: finished.length },
-        { label: 'Lessons marked done', value: progress.count },
+        { label: 'Lessons marked done', value: progress.length },
       ],
       chart: null,
       lists: [

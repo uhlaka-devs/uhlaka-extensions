@@ -206,6 +206,21 @@ describe('the owner', () => {
     expect((await actions.report({ range: '7', now: Date.now() + 365 * 86_400_000 }, host)).totals[0]!.value).toBe(0);
   });
 
+  test('more than 500 rows are all counted: learners, lessons done and the report', async () => {
+    const { host } = fresh();
+    for (let i = 0; i < 520; i++) await host.collections.insert('enrolments', { key: `v${i}:pottery`, visitor: `v${i}`, email: '', course: 'pottery', via: 'free', started: new Date().toISOString(), finished: i < 510 ? new Date().toISOString() : '' });
+    for (let i = 0; i < 510; i++) await host.collections.insert('progress', { key: `v0:l${i}`, visitor: 'v0', course: 'pottery', lesson: `l${i}`, at: new Date().toISOString() });
+    expect(await actions.learners({ column: 'learners', entries: ['pottery'] }, host)).toEqual({ values: { pottery: 520 } });
+    expect(await actions.learners({ column: 'finished', entries: ['pottery'] }, host)).toEqual({ values: { pottery: 510 } });
+    expect(((await actions.data({ visitor: 'v0' }, host)) as { lessonsDone: unknown[] }).lessonsDone).toHaveLength(510);
+    const report = await actions.report({ range: '30' }, host);
+    expect(report.totals).toEqual([
+      { label: 'Enrolled', value: 520 },
+      { label: 'Finished', value: 510 },
+      { label: 'Lessons marked done', value: 510 },
+    ]);
+  });
+
   test('a visitor who removed their account is forgotten', async () => {
     const { host, rows } = fresh();
     await actions.enrol({ visitor: { id: 'v1' }, page: '/courses/pottery/' }, host);
