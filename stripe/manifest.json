@@ -1,10 +1,10 @@
 {
   "name": "stripe",
   "displayName": "Stripe",
-  "description": "Card payments at checkout through Stripe Checkout: the buyer pays on Stripe's page and comes back to the order, which is marked paid when Stripe confirms it. Refunds from the order, in the Orders screen. Needs a Stripe account's secret key and, for the confirmations, a webhook pointed at this site.",
-  "version": "1.2.1",
+  "description": "Card payments at checkout through Stripe Checkout: the buyer pays on Stripe's page and comes back to the order, which is marked paid when Stripe confirms it. Money given back from the order goes back to the card, all of it or a part. Needs a Stripe account's secret key and, for the confirmations, a webhook pointed at this site.",
+  "version": "1.3.0",
   "publisher": "uhlaka",
-  "uhlakaMinVersion": "0.1.0-alpha.16",
+  "uhlakaMinVersion": "0.1.0-alpha.18",
   "uhlakaMaxVersion": "2.0.0",
   "egress": [
     "api.stripe.com",
@@ -64,6 +64,16 @@
         {
           "key": "intent",
           "label": "Payment",
+          "kind": "text"
+        },
+        {
+          "key": "refunded",
+          "label": "Given back",
+          "kind": "number"
+        },
+        {
+          "key": "refunds",
+          "label": "Stripe refunds",
           "kind": "text"
         },
         {
@@ -160,6 +170,17 @@
       "uses": [
         "orders"
       ]
+    },
+    {
+      "name": "giveBack",
+      "label": "Give money back to the card",
+      "reads": [
+        "settings",
+        "payments"
+      ],
+      "writes": [
+        "payments"
+      ]
     }
   ],
   "routes": [
@@ -191,6 +212,10 @@
           "label": "Card"
         }
       ]
+    },
+    {
+      "question": "checkout.refund",
+      "action": "giveBack"
     }
   ],
   "views": [
@@ -217,6 +242,7 @@
       "fields": [
         "amount",
         "currency",
+        "refunded",
         {
           "field": "state",
           "display": "badge"
@@ -257,7 +283,10 @@
       "Check the card payment": "Verifică plata cu cardul",
       "Refund by card": "Rambursează pe card",
       "Card": "Card",
-      "Card payments": "Plăți cu cardul"
+      "Card payments": "Plăți cu cardul",
+      "Given back": "Dat înapoi",
+      "Stripe refunds": "Rambursări Stripe",
+      "Give money back to the card": "Dă banii înapoi pe card"
     }
   }
 }

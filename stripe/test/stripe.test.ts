@@ -1,7 +1,8 @@
 /**
  * The Stripe extension (ADR 0076 d5): a Checkout Session for the order, the
  * webhook checked by its signature, a payment checked later where no webhook
- * comes, and a refund from the order.
+ * comes, money given back to the card when the program asks (all of it or a
+ * part), and a refund from the order.
  */
 import { describe, expect, test } from 'bun:test';
 import type { ExtensionHost } from '@uhlaka/sdk';
@@ -155,8 +156,93 @@ describe('the Stripe extension', () => {
     expect(await actions.refund({ order }, host)).toBe('Refunded.');
     expect(sent[0]).toMatchObject({ url: 'https://api.stripe.com/v1/refunds', headers: { 'idempotency-key': 'refund-pi_1' } });
     expect(new URLSearchParams(sent[0]!.body).get('payment_intent')).toBe('pi_1');
+    // No amount: Stripe gives back what is left.
+    expect(new URLSearchParams(sent[0]!.body).has('amount')).toBe(false);
+    expect(rows.payments![0]).toMatchObject({ state: 'refunded', refunded: 12500 });
     expect(orders).toEqual(['refunded ord_1']);
     await expect(actions.refund({ order }, host)).rejects.toThrow('no card payment to refund');
+  });
+
+  test('checkout.refund: a part to the card, then the rest; the payment refunded once all of it is back', async () => {
+    let next = 0;
+    const { host, rows, sent, orders } = fakeHost((_m, _u, body) => ({ body: { id: `re_${++next}`, status: next === 1 ? 'succeeded' : 'pending', amount: Number(new URLSearchParams(body).get('amount')) } }));
+    rows.payments!.push({ id: 'p1', session: 'cs_1', order: 'ord_1', number: 7, amount: 12500, currency: 'RON', intent: 'pi_1', state: 'paid' });
+    const part = await actions.giveBack({ method: 'card', order, refund: { id: '1', amount: 2500, currency: 'RON', reason: 'one piece broken' } }, host);
+    expect(part).toEqual({ refunded: true, reference: 're_1' });
+    expect(sent[0]).toMatchObject({ method: 'POST', url: 'https://api.stripe.com/v1/refunds', headers: { 'idempotency-key': 'refund-ord_1-1-2500' } });
+    expect(Object.fromEntries(new URLSearchParams(sent[0]!.body))).toMatchObject({ payment_intent: 'pi_1', amount: '2500', reason: 'requested_by_customer', 'metadata[order]': 'ord_1', 'metadata[refund]': '1', 'metadata[why]': 'one piece broken' });
+    expect(rows.payments![0]).toMatchObject({ state: 'paid', refunded: 2500, refunds: 're_1' });
+    // More than is left is not asked of Stripe.
+    expect(await actions.giveBack({ method: 'card', order, refund: { id: '2', amount: 10001, currency: 'RON' } }, host)).toEqual({ error: 'only 10000 of the card payment is left to give back' });
+    expect(sent).toHaveLength(1);
+    // The rest, still on its way at Stripe: given back, and the payment refunded. The order is the program's to mark.
+    expect(await actions.giveBack({ method: 'card', order, refund: { id: '2', amount: 10000, currency: 'ron' } }, host)).toEqual({ refunded: true, reference: 're_2' });
+    expect(new URLSearchParams(sent[1]!.body).has('metadata[why]')).toBe(false);
+    expect(rows.payments![0]).toMatchObject({ state: 'refunded', refunded: 12500, refunds: 're_1,re_2' });
+    expect(orders).toEqual([]);
+    // Nothing paid by card is left to give back.
+    expect(await actions.giveBack({ method: 'card', order, refund: { id: '3', amount: 100, currency: 'RON' } }, host)).toEqual({ error: 'this order has no card payment that Stripe can give back' });
+  });
+
+  test('checkout.refund: an answer lost and asked again is the same refund at Stripe, counted once', async () => {
+    const { host, rows, sent } = fakeHost(() => ({ body: { id: 're_1', status: 'succeeded', amount: 2500 } }));
+    rows.payments!.push({ id: 'p1', session: 'cs_1', order: 'ord_1', number: 7, amount: 12500, currency: 'RON', intent: 'pi_1', state: 'paid' });
+    const asked = { method: 'card', order, refund: { id: '1', amount: 2500, currency: 'RON' } };
+    expect(await actions.giveBack(asked, host)).toEqual({ refunded: true, reference: 're_1' });
+    expect(await actions.giveBack(asked, host)).toEqual({ refunded: true, reference: 're_1' });
+    expect(sent.map((s) => s.headers['idempotency-key'])).toEqual(['refund-ord_1-1-2500', 'refund-ord_1-1-2500']);
+    expect(rows.payments![0]).toMatchObject({ refunded: 2500, refunds: 're_1' });
+  });
+
+  test('checkout.refund: the newest card payment of an order is the one given back (a renewal is its own)', async () => {
+    const { host, rows, sent } = fakeHost(() => ({ body: { id: 're_1', status: 'succeeded', amount: 3500 } }));
+    rows.payments!.push({ id: 'p1', session: 'cs_1', order: 'ord_1', amount: 12500, currency: 'RON', intent: 'pi_1', state: 'paid' }, { id: 'p2', session: 'pi_2', order: 'ord_1', amount: 3500, currency: 'RON', intent: 'pi_2', state: 'paid' });
+    expect(await actions.giveBack({ method: 'card', order, refund: { id: '1', amount: 3500, currency: 'RON' } }, host)).toEqual({ refunded: true, reference: 're_1' });
+    expect(new URLSearchParams(sent[0]!.body).get('payment_intent')).toBe('pi_2');
+  });
+
+  test('checkout.refund: what Stripe refuses, or a refund that failed, is said and nothing is kept', async () => {
+    let answer: { status?: number; body: unknown } = { status: 400, body: { error: { message: 'Charge ch_1 has been charged back.' } } };
+    const { host, rows } = fakeHost(() => answer);
+    rows.payments!.push({ id: 'p1', session: 'cs_1', order: 'ord_1', number: 7, amount: 12500, currency: 'RON', intent: 'pi_1', state: 'paid' });
+    const asked = (amount: number, currency = 'RON') => ({ method: 'card', order, refund: { id: '1', amount, currency } });
+    expect(await actions.giveBack(asked(2500), host)).toEqual({ error: 'Stripe answered 400: Charge ch_1 has been charged back.' });
+    answer = { body: { id: 're_1', status: 'failed', failure_reason: 'expired_or_canceled_card', amount: 2500 } };
+    expect(await actions.giveBack(asked(2500), host)).toEqual({ error: 'Stripe did not give the money back (expired_or_canceled_card)' });
+    answer = { body: { id: 're_2', status: 'canceled', amount: 2500 } };
+    expect(await actions.giveBack(asked(2500), host)).toEqual({ error: 'Stripe did not give the money back' });
+    answer = { body: {} };
+    expect(await actions.giveBack(asked(2500), host)).toEqual({ error: 'Stripe did not give the money back' });
+    expect(rows.payments![0]).toMatchObject({ state: 'paid' });
+    expect(rows.payments![0]!.refunded).toBeUndefined();
+    // Asked wrongly: not sent to Stripe at all.
+    expect(await actions.giveBack(asked(0), host)).toEqual({ error: 'there is no sum to give back' });
+    expect(await actions.giveBack(asked(12.5), host)).toEqual({ error: 'there is no sum to give back' });
+    expect(await actions.giveBack(asked(2500, 'EUR'), host)).toEqual({ error: 'the card was charged in RON, not EUR' });
+    // Without a key, said as an answer too.
+    rows.settings = [];
+    await expect(actions.giveBack(asked(2500), host)).rejects.toThrow('Stripe has no secret key yet');
+  });
+
+  test('the webhook keeps Stripe\'s count of what was given back; a part leaves the order as it is', async () => {
+    const { host, rows, orders } = fakeHost(() => ({ body: {} }));
+    rows.payments!.push({ id: 'p1', session: 'cs_1', order: 'ord_1', number: 7, amount: 12500, currency: 'RON', intent: 'pi_1', state: 'paid', refunded: 2500 });
+    const hear = async (object: Record<string, unknown>) => {
+      const body = JSON.stringify({ type: 'charge.refunded', data: { object } });
+      return actions.webhook({ body, headers: { 'stripe-signature': await signature(body) } }, host);
+    };
+    // Heard late, for less than is kept already: left.
+    await hear({ payment_intent: 'pi_1', refunded: false, amount_refunded: 1000 });
+    expect(rows.payments![0]).toMatchObject({ refunded: 2500, state: 'paid' });
+    await hear({ payment_intent: 'pi_1', refunded: false, amount_refunded: 4000 });
+    expect(rows.payments![0]).toMatchObject({ refunded: 4000, state: 'paid' });
+    expect(orders).toEqual([]);
+    await hear({ payment_intent: 'pi_1', refunded: true, amount_refunded: 12500 });
+    expect(rows.payments![0]).toMatchObject({ refunded: 12500, state: 'refunded' });
+    expect(orders).toEqual(['refunded ord_1']);
+    // Heard again: the order is not asked twice.
+    await hear({ payment_intent: 'pi_1', refunded: true, amount_refunded: 12500 });
+    expect(orders).toEqual(['refunded ord_1']);
   });
 
   test('what Stripe refuses is said', async () => {
