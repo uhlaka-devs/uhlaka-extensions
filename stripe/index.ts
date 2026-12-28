@@ -4,7 +4,9 @@
  * total and sends the buyer to Stripe's page; Stripe tells this extension's
  * route when the payment is made, and the order is marked paid. A check
  * queued once, tried again with a growing wait, marks it paid too where the
- * webhook was never set up. A refund is an action on the order.
+ * webhook was never set up. Money the owner gives back on the order, all of
+ * it or a part, goes back to the card (`checkout.refund`, ADR 0135 d1); the
+ * older action on the order gives back whatever is left at once.
  *
  * An order with a line that renews (ADR 0112) keeps the card at Stripe, for
  * a customer Stripe makes; its renewals are then taken by the same card
@@ -36,6 +38,9 @@ interface Payment {
   amount: number;
   currency: string;
   intent: string;
+  /** What was given back so far, in the smallest unit, and Stripe's refunds that made it, by a comma. */
+  refunded?: number;
+  refunds?: string;
   state: 'open' | 'paid' | 'expired' | 'refunded';
 }
 
@@ -112,6 +117,19 @@ export async function signed(header: string, body: string, secret: string, now =
   const hex = [...mac].map((b) => b.toString(16).padStart(2, '0')).join('');
   // Compared in a time that does not depend on where they differ.
   return given.some((v) => v.length === hex.length && [...v].reduce((d, c, i) => d | (c.charCodeAt(0) ^ hex.charCodeAt(i)), 0) === 0);
+}
+
+/**
+ * A refund Stripe made, kept on its payment once: a refund heard twice (an
+ * answer lost and asked again, which Stripe answers with the same refund)
+ * is not counted twice. All of it given back, the payment is refunded.
+ */
+async function given(host: Host, payment: Payment, refund: Record<string, unknown>): Promise<void> {
+  const id = String(refund.id ?? '');
+  const kept = (payment.refunds ?? '').split(',').filter(Boolean);
+  if (!id || kept.includes(id)) return;
+  const refunded = Math.min(payment.amount, (payment.refunded ?? 0) + (Number(refund.amount) || 0));
+  await host.collections.update('payments', payment.id, { refunded, refunds: [...kept, id].join(','), ...(refunded >= payment.amount ? { state: 'refunded' } : {}) });
 }
 
 async function paymentOf(host: Host, where: Record<string, unknown>): Promise<Payment | null> {
@@ -215,9 +233,14 @@ export const actions = {
       if (payment) await settle(host, payment, object);
       return { status: 200, body: 'ok' };
     }
-    if (event.type === 'charge.refunded' && object.refunded === true) {
+    if (event.type === 'charge.refunded') {
       const payment = await paymentOf(host, { intent: String(object.payment_intent ?? '') });
-      if (payment && payment.state !== 'refunded') {
+      // Stripe's own count of what was given back, however it was given: here or on its dashboard.
+      if (payment && typeof object.amount_refunded === 'number' && object.amount_refunded > (payment.refunded ?? 0)) {
+        await host.collections.update('payments', payment.id, { refunded: Math.min(payment.amount, object.amount_refunded) });
+      }
+      // All of it given back: the order is refunded, which an order the owner refunded here already is.
+      if (payment && object.refunded === true && payment.state !== 'refunded') {
         await host.collections.update('payments', payment.id, { state: 'refunded' });
         await host.orders.refunded(payment.order);
       }
@@ -244,14 +267,70 @@ export const actions = {
     return `Stripe: ${said}.`;
   },
 
-  /** On an order: gives the whole payment back to the card, and marks the order refunded. */
+  /**
+   * On an order: gives back to the card whatever of the payment is left, and
+   * marks the order refunded. Giving money back from the order's own page
+   * (`giveBack`) keeps the refund on the order, with its credit note.
+   */
   async refund(input: { order: LentOrder }, host: Host): Promise<string> {
     const payment = await paymentOf(host, { order: input.order.id, state: 'paid' });
     if (!payment?.intent) throw new Error('This order has no card payment to refund.');
     const { secret_key } = await settings(host);
+    // No amount: Stripe gives back what is left of the payment.
     await stripe(host, secret_key, 'POST', '/refunds', { payment_intent: payment.intent, metadata: { order: payment.order } }, `refund-${payment.intent}`);
-    await host.collections.update('payments', payment.id, { state: 'refunded' });
+    await host.collections.update('payments', payment.id, { state: 'refunded', refunded: payment.amount });
     await host.orders.refunded(payment.order);
     return 'Refunded.';
+  },
+
+  /**
+   * `checkout.refund` (ADR 0135 d1): the owner gives back money on an order
+   * this extension's card paid, all of it or a part, and chose to give it to
+   * the card. The program keeps the refund on the order only when this
+   * answers `{ refunded: true }`; anything Stripe refuses is said to the
+   * owner, and nothing is kept on either side.
+   *
+   * The idempotency key is the order's refund and its sum: asked again after
+   * an answer that was lost, Stripe answers with the refund it made, and the
+   * money is not given twice; a refund the owner changes is a new one.
+   */
+  async giveBack(
+    input: { method: string; order: LentOrder; refund: { id: string; amount: number; currency: string; reason?: string } },
+    host: Host,
+  ): Promise<{ refunded: true; reference: string } | { error: string }> {
+    const { order, refund } = input;
+    const amount = Number(refund?.amount);
+    if (!Number.isInteger(amount) || amount <= 0) return { error: 'there is no sum to give back' };
+    // A renewal is its own payment (ADR 0112): the newest paid one of the order is the one given back.
+    const payment = await paymentOf(host, { order: order.id, state: 'paid' });
+    if (!payment?.intent) return { error: 'this order has no card payment that Stripe can give back' };
+    if (String(refund.currency ?? '').toLowerCase() !== String(payment.currency ?? '').toLowerCase()) return { error: `the card was charged in ${payment.currency}, not ${refund.currency}` };
+    const left = payment.amount - (payment.refunded ?? 0);
+    if (amount > left) return { error: `only ${left} of the card payment is left to give back` };
+    const { secret_key } = await settings(host);
+    let made: Record<string, unknown>;
+    try {
+      made = await stripe(
+        host,
+        secret_key,
+        'POST',
+        '/refunds',
+        {
+          payment_intent: payment.intent,
+          amount,
+          reason: 'requested_by_customer',
+          metadata: { order: order.id, number: order.number, refund: refund.id, ...(refund.reason ? { why: refund.reason.slice(0, 500) } : {}) },
+        },
+        `refund-${order.id}-${refund.id}-${amount}`,
+      );
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+    const id = String(made.id ?? '');
+    // `pending` is a refund on its way, as most card refunds are at first; `failed` and `canceled` gave nothing.
+    if (!id || made.status === 'failed' || made.status === 'canceled') return { error: `Stripe did not give the money back${made.failure_reason ? ` (${String(made.failure_reason)})` : ''}` };
+    // The money moved: what is kept here only follows it, so a slip in keeping does not undo the answer.
+    await given(host, payment, made).catch(() => {});
+    return { refunded: true, reference: id };
   },
 };
