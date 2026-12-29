@@ -1,5 +1,14 @@
 # Changes
 
+## 1.3.1
+
+A part of an order given back (ADR 0135 d1) is refused with a reason that
+the order shows, and nothing is reversed. Before, Oblio, SmartBill and FGO
+were each asked for the storno of the whole invoice, and Oblio answered a
+second part with the first one's storno. Make the credit note for a part in
+the app until the extension makes it. An order refunded all at once still
+gets its storno.
+
 ## 1.3.0
 
 The rest of a deposit (ADR 0154 d10): its invoice is the final one, the

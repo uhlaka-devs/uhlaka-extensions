@@ -49,6 +49,8 @@ export interface Order {
   totals: { subtotal: number; coupon?: string; discount?: number; shipping: number; total: number; vat: [number, number][] };
   currency: string;
   vat: boolean;
+  /** Present when only a part of the order was given back (ADR 0135 d1): the order then holds only that part. */
+  refund?: { id: string; total: number };
 }
 
 /** What an app made: the invoice's series and number, and its link in the app. */
@@ -79,6 +81,11 @@ export async function ready(host: Host): Promise<{ app: App; settings: Settings 
   return { app, settings: row };
 }
 
+/** Why a credit note for a part of an order is not made here, and what to do instead. */
+export function partNotSent(app: App, of: { series: string; number: string }): string {
+  return `${app.title}: a credit note for part of an order is not made by this extension yet, and the invoice was not cancelled. Make the credit note for this part in ${app.title} yourself, for invoice ${of.series}${of.number}.`;
+}
+
 interface Ask {
   question: string;
   order: Order;
@@ -93,6 +100,9 @@ export const actions = {
   async storno(input: Ask, host: Host) {
     if (!input.invoice?.number) throw new Error('the invoice to cancel was not given');
     const { app, settings } = await ready(host);
+    // A part given back: each app's storno here cancels the whole invoice, so
+    // it is refused until a credit note for a part is made (nothing is reversed).
+    if (input.order.refund) throw new Error(partNotSent(app, input.invoice));
     return app.storno(host, settings, input.order, input.invoice);
   },
 };
