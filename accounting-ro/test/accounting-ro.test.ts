@@ -98,4 +98,15 @@ describe('the Romanian accounting software integration extension', () => {
     expect(half.calls).toEqual([]);
     await expect(actions.storno({ question: 'invoice.storno', order: anOrder() }, courierHost(account, oblioReplies()).host)).rejects.toThrow('the invoice to cancel was not given');
   });
+
+  test('a part given back is refused with a reason, and no app is asked to cancel the invoice', async () => {
+    for (const [app, title] of [['oblio', 'Oblio'], ['smartbill', 'SmartBill'], ['fgo', 'FGO']] as const) {
+      const shop = courierHost({ ...account, app }, oblioReplies());
+      const part = { ...anOrder(), refund: { id: '2', total: 1500 } };
+      await expect(actions.storno({ question: 'invoice.storno', order: part, invoice: { series: 'UH', number: '0053' } }, shop.host)).rejects.toThrow(
+        `${title}: a credit note for part of an order is not made by this extension yet, and the invoice was not cancelled. Make the credit note for this part in ${title} yourself, for invoice UH0053.`,
+      );
+      expect(shop.calls).toEqual([]);
+    }
+  });
 });

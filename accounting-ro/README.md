@@ -34,7 +34,8 @@ registration number), each line with its price with VAT and its rate, the
 coupon as a discount, delivery as a line, the currency, the order's number,
 and, for Oblio and SmartBill, how it was paid (a transfer, a card, cash on
 delivery once the order is completed). A refunded order gets a storno of its
-invoice.
+invoice. A part of an order given back is not sent yet: the order shows why,
+nothing is cancelled, and you make that credit note in the app yourself.
 
 The APIs are called as their documentation describes them:
 
