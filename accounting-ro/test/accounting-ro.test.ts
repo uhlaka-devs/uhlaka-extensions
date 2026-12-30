@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 import { courierHost, PDF } from '../../courier/test/host.ts';
 import { actions } from '../index.ts';
-import { collectOf, deliveryRate, invoiceOf, stornoOf } from '../oblio.ts';
+import { collectOf, deliveryRate, invoiceOf, partStornoOf, stornoOf } from '../oblio.ts';
 import { account, anOrder, oblioReplies } from './answers.ts';
 
 describe('the Romanian accounting software integration extension', () => {
@@ -99,8 +99,8 @@ describe('the Romanian accounting software integration extension', () => {
     await expect(actions.storno({ question: 'invoice.storno', order: anOrder() }, courierHost(account, oblioReplies()).host)).rejects.toThrow('the invoice to cancel was not given');
   });
 
-  test('a part given back is refused with a reason, and no app is asked to cancel the invoice', async () => {
-    for (const [app, title] of [['oblio', 'Oblio'], ['smartbill', 'SmartBill'], ['fgo', 'FGO']] as const) {
+  test('a part given back is refused by SmartBill and FGO, and neither is asked to cancel the invoice', async () => {
+    for (const [app, title] of [['smartbill', 'SmartBill'], ['fgo', 'FGO']] as const) {
       const shop = courierHost({ ...account, app }, oblioReplies());
       const part = { ...anOrder(), refund: { id: '2', total: 1500 } };
       await expect(actions.storno({ question: 'invoice.storno', order: part, invoice: { series: 'UH', number: '0053' } }, shop.host)).rejects.toThrow(
@@ -108,5 +108,41 @@ describe('the Romanian accounting software integration extension', () => {
       );
       expect(shop.calls).toEqual([]);
     }
+  });
+
+  test('Oblio: the storno of a part lists only that part, in minus, with its share of the coupon in plus', async () => {
+    const part = anOrder({
+      lines: [
+        { name: 'Mug', sku: 'M1', price: 5000, quantity: 1, rate: 21, product: 'p1' },
+        { name: 'Carte', sku: '', price: 3000, quantity: 1, rate: 11, product: 'p2' },
+      ],
+      shipping: { id: 'm1', name: 'Curier', price: 2000, pickup: '', rate: 21 },
+      totals: { subtotal: 8000, coupon: 'TOAMNA', discount: 800, shipping: 2000, total: 9200, vat: [[11, 267], [21, 1215]] },
+      refund: { id: '2', total: 9200, restock: true },
+    });
+    const body = partStornoOf(part, { ...account, storno_series: 'ST', management: 'Depozit' } as never, { series: 'UH', number: '0053' }, part.refund!);
+    expect(body.referenceDocument).toEqual({ type: 'Factura', refund: 0, seriesName: 'UH', number: '0053' });
+    expect(body.seriesName).toBe('ST');
+    expect(body.idempotencyKey).toBe('uhlaka-o1-refund-2');
+    expect(body.useStock).toBe(1);
+    expect(body.collect).toBeUndefined();
+    const products = body.products as { name: string; price: number; quantity: number; vatPercentage: number; management?: string }[];
+    expect(products.map((p) => [p.name, p.price, p.quantity, p.vatPercentage, p.management])).toEqual([
+      ['Mug', 50, -1, 21, 'Depozit'],
+      ['Carte', 30, -1, 11, 'Depozit'],
+      ['Cupon TOAMNA', 5, 1, 21, undefined],
+      ['Cupon TOAMNA', 3, 1, 11, undefined],
+      ['Curier', 20, -1, 21, undefined],
+    ]);
+    // The total is minus what was given back.
+    expect(Math.round(products.reduce((n, p) => n + p.price * p.quantity, 0) * 100)).toBe(-9200);
+    // Not back in stock: the document moves no stock.
+    const kept = partStornoOf({ ...part, vat: false }, { ...account, management: 'Depozit' } as never, { series: 'UH', number: '0053' }, { id: '3', total: 9200 });
+    expect(kept.useStock).toBeUndefined();
+    expect((kept.products as { management?: string; vatPercentage?: number }[]).every((p) => !p.management && p.vatPercentage === undefined)).toBe(true);
+    // Asked through the action, Oblio makes it.
+    const shop = courierHost(account, oblioReplies());
+    const made = await actions.storno({ question: 'invoice.storno', order: part, invoice: { series: 'UH', number: '0053' } }, shop.host);
+    expect([made.series, made.number]).toEqual(['ST', '0002']);
   });
 });

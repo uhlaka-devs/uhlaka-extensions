@@ -1,5 +1,17 @@
 # Changes
 
+## 1.4.0
+
+Oblio: a part of an order given back (ADR 0135 d1) gets its own storno, as
+Oblio documents a partial one: it names the invoice and lists only that
+part, each line in minus, the coupon's share in plus at each VAT rate, and
+the delivery if it was given back. Each part has its own key
+(`uhlaka-<order>-refund-<id>`), so two parts make two stornos. The invoice's
+collection stays; stock moves only when the pieces went back into it.
+
+SmartBill and FGO still refuse a part, as in 1.3.1: their APIs reverse only
+a whole invoice.
+
 ## 1.3.1
 
 A part of an order given back (ADR 0135 d1) is refused with a reason that
