@@ -141,6 +141,56 @@ export function stornoOf(order: Order, s: Settings, of: { series: string; number
   };
 }
 
+/**
+ * The storno of a part given back (ADR 0135 d1), as Oblio documents a partial
+ * one: an invoice that names the invoice and lists only that part, each line
+ * with its quantity in minus. The coupon's share comes back in plus, split
+ * over the VAT rates as the shop splits it, so the total is minus what was
+ * given back. The invoice's own collection stays: only a whole storno removes
+ * it. Stock moves only when the pieces went back into it.
+ */
+export function partStornoOf(order: Order, s: Settings, of: { series: string; number: string }, refund: NonNullable<Order['refund']>): Record<string, unknown> {
+  const stock = Boolean(s.management) && refund.restock === true;
+  const vat = (rate: number) => (order.vat ? { vatPercentage: rate, vatIncluded: 1 } : { vatIncluded: 1 });
+  const service = s.management ? { productType: 'Serviciu' } : {};
+  const products: Record<string, unknown>[] = order.lines.map((l) => ({
+    name: text(l.name, 200) || `Product ${l.sku}`,
+    ...(l.sku ? { code: text(l.sku, 60) } : {}),
+    price: lei(l.price),
+    measuringUnit: 'buc',
+    quantity: -l.quantity,
+    ...vat(l.rate),
+    ...(stock && l.product !== '' ? { management: s.management, productType: 'Marfa' } : service),
+    save: 0,
+  }));
+  const discount = order.totals.discount ?? 0;
+  if (discount > 0) {
+    // As the shop shares it (refundedPart): by each rate's value, the last rate taking what rounding left.
+    const gross = new Map<number, number>();
+    for (const l of order.lines) gross.set(order.vat ? l.rate : 0, (gross.get(order.vat ? l.rate : 0) ?? 0) + l.price * l.quantity);
+    const subtotal = [...gross.values()].reduce((a, b) => a + b, 0);
+    const rates = [...gross.keys()];
+    let left = discount;
+    rates.forEach((rate, i) => {
+      const share = i === rates.length - 1 ? left : Math.round((discount * (gross.get(rate) ?? 0)) / subtotal);
+      left -= share;
+      if (share) products.push({ name: text(`Cupon ${order.totals.coupon ?? ''}`, 200), price: lei(share), measuringUnit: 'buc', quantity: 1, ...vat(rate), ...service, save: 0 });
+    });
+  }
+  if (order.totals.shipping > 0)
+    products.push({ name: text(order.shipping.name, 200) || 'Livrare', price: lei(order.totals.shipping), measuringUnit: 'buc', quantity: -1, ...vat(order.vat ? (order.shipping.rate ?? order.totals.vat[0]?.[0] ?? 0) : 0), ...service, save: 0 });
+  return {
+    ...invoiceOf(order, s),
+    seriesName: s.storno_series || s.series,
+    referenceDocument: { type: 'Factura', refund: 0, seriesName: of.series, number: of.number },
+    products,
+    collect: undefined,
+    useStock: stock ? 1 : undefined,
+    mentions: `Storno partial, comanda ${order.number}`,
+    idempotencyKey: `uhlaka-${order.id}-refund-${refund.id}`,
+  };
+}
+
 /** What Oblio made: its series, number and link. */
 export function madeOf(answer: Record<string, unknown>): Made {
   const data = (answer.data ?? {}) as { seriesName?: unknown; number?: unknown; link?: unknown };
@@ -169,5 +219,6 @@ export const oblio: App = {
   title: 'Oblio',
   missing: (s) => (!s.email ? 'the e-mail of the Oblio account is missing' : !s.secret ? 'the API secret is missing' : !s.cif ? "the company's CIF is missing" : !s.series ? "the invoices' series is missing" : ''),
   make: (host, s, order) => send(host, s, invoiceOf(order, s)),
-  storno: (host, s, order, of) => send(host, s, stornoOf(order, s, of)),
+  parts: true,
+  storno: (host, s, order, of) => send(host, s, order.refund ? partStornoOf(order, s, of, order.refund) : stornoOf(order, s, of)),
 };

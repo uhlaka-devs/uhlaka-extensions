@@ -44,13 +44,14 @@ export interface Order {
   buyer: { name: string; email: string; phone: string; street: string; town: string; county: string; postcode: string; company: { name: string; taxCode: string; registration: string } | null };
   /** A line of quantity -1 is a deposit deducted on the final invoice (ADR 0154 d10); `product` '' a line of no product (a deposit, a form). */
   lines: { name: string; sku: string; price: number; quantity: number; rate: number; product?: string }[];
-  shipping: { id: string; name: string; price: number; pickup: string };
+  /** `rate`: delivery's VAT rate, when the shop kept it. */
+  shipping: { id: string; name: string; price: number; pickup: string; rate?: number };
   payment: string;
   totals: { subtotal: number; coupon?: string; discount?: number; shipping: number; total: number; vat: [number, number][] };
   currency: string;
   vat: boolean;
   /** Present when only a part of the order was given back (ADR 0135 d1): the order then holds only that part. */
-  refund?: { id: string; total: number };
+  refund?: { id: string; total: number; restock?: boolean };
 }
 
 /** What an app made: the invoice's series and number, and its link in the app. */
@@ -66,6 +67,8 @@ export interface App {
   missing: (settings: Settings) => string;
   make: (host: Host, settings: Settings, order: Order) => Promise<Made & { pdf: string }>;
   storno: (host: Host, settings: Settings, order: Order, of: { series: string; number: string }) => Promise<Made & { pdf: string }>;
+  /** Makes the storno of a part given back (`order.refund`); otherwise a part is refused, as its storno would cancel the whole invoice. */
+  parts?: boolean;
 }
 
 /** Each invoicing app is a file of its own behind `App`. */
@@ -100,9 +103,9 @@ export const actions = {
   async storno(input: Ask, host: Host) {
     if (!input.invoice?.number) throw new Error('the invoice to cancel was not given');
     const { app, settings } = await ready(host);
-    // A part given back: each app's storno here cancels the whole invoice, so
-    // it is refused until a credit note for a part is made (nothing is reversed).
-    if (input.order.refund) throw new Error(partNotSent(app, input.invoice));
+    // A part given back: an app whose storno cancels the whole invoice is not
+    // asked, and nothing is reversed.
+    if (input.order.refund && !app.parts) throw new Error(partNotSent(app, input.invoice));
     return app.storno(host, settings, input.order, input.invoice);
   },
 };
